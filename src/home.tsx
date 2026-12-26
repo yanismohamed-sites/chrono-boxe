@@ -7,7 +7,7 @@ import { testSound } from "./audio.ts"
 import { clockText, durationText, totalMs, type Config } from "./engine.ts"
 import { Primary, Quiet, Screen } from "./kit.tsx"
 import { DurationPanel, FavoritePanel, PANEL_TITLES, RoundsPanel, type PanelName } from "./panels.tsx"
-import { addPreset, removePreset, SPARRING_ID, updatePreset, type Data, type Preset } from "./store.ts"
+import { addPreset, isBuiltin, removePreset, updatePreset, type Data, type Preset } from "./store.ts"
 
 function Tile({ label, value, onClick }: { label: string; value: string; onClick: () => void }) {
   return (
@@ -48,7 +48,7 @@ export function Home({ data, update, preset, notice, onStart, onHistory }: { dat
   }
   const { effort, rest, rounds, prep } = preset.config
   const total = totalMs({ ...preset.config, prep: 0 })
-  const favorite = preset.id !== SPARRING_ID
+  const favorite = !isBuiltin(preset.id)
 
   return (
     <Screen>
@@ -73,7 +73,7 @@ export function Home({ data, update, preset, notice, onStart, onHistory }: { dat
         <Button variant="ghost" size="icon" aria-label="Séance précédente" disabled={count < 2} onClick={() => go(-1)} className="size-14 rounded-full [&_svg:not([class*='size-'])]:size-8">
           <ChevronLeft />
         </Button>
-        <h2 aria-live="polite" className="min-w-0 truncate text-4xl font-bold">{preset.name}</h2>
+        <h2 aria-live="polite" className={`min-w-0 flex-1 text-balance text-center font-bold leading-tight wrap-break-word ${preset.name.length > 9 ? "text-2xl" : "text-4xl"}`}>{preset.name}</h2>
         <Button variant="ghost" size="icon" aria-label="Séance suivante" disabled={count < 2} onClick={() => go(1)} className="size-14 rounded-full [&_svg:not([class*='size-'])]:size-8">
           <ChevronRight />
         </Button>
@@ -109,7 +109,7 @@ export function Home({ data, update, preset, notice, onStart, onHistory }: { dat
         ) : panel === "favorite" ? (
           <FavoritePanel
             preset={preset}
-            suggestion={`Favori ${count}`}
+            suggestion={`Favori ${count - 1}`}
             onSave={(name) => {
               update(favorite ? updatePreset(data, preset.id, { name }) : addPreset(data, name, preset.config))
               setPanel(null)

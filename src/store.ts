@@ -4,6 +4,7 @@ import { LIMITS, type Config } from "./engine.ts"
 export const KEY = "chrono-boxe"
 export const HISTORY_MAX = 200
 export const SPARRING_ID = "sparring"
+export const LIBRE_ID = "libre"
 
 export type Preset = { id: string; name: string; config: Config }
 
@@ -25,7 +26,15 @@ export const sparring = (): Preset => ({
   config: { effort: 180, rest: 60, rounds: 12, prep: 10 },
 })
 
-export const initialData = (): Data => ({ presets: [sparring()], lastId: SPARRING_ID, history: [] })
+/** Les deux séances livrées avec l'application : réglables, jamais supprimables. */
+export const builtins = (): Preset[] => [
+  sparring(),
+  { id: LIBRE_ID, name: "Fractionné libre", config: { effort: 30, rest: 30, rounds: 10, prep: 10 } },
+]
+
+export const isBuiltin = (id: string) => id === SPARRING_ID || id === LIBRE_ID
+
+export const initialData = (): Data => ({ presets: builtins(), lastId: SPARRING_ID, history: [] })
 
 const clamp = (value: unknown, { min, max }: { min: number; max: number }, fallback: number) =>
   typeof value === "number" && Number.isFinite(value)
@@ -49,10 +58,13 @@ export function parseData(text: string | null): Data {
   if (!text) return initialData()
   try {
     const raw = JSON.parse(text)
-    const presets: Preset[] = (Array.isArray(raw.presets) ? raw.presets : [])
+    const saved: Preset[] = (Array.isArray(raw.presets) ? raw.presets : [])
       .filter((p: Preset) => p && typeof p.id === "string" && typeof p.name === "string" && cleanName(p.name))
       .map((p: Preset) => ({ id: p.id, name: cleanName(p.name), config: cleanConfig(p.config) }))
-    if (!presets.some((p) => p.id === SPARRING_ID)) presets.unshift(sparring())
+    const presets = [
+      ...builtins().map((b) => ({ ...b, config: saved.find((p) => p.id === b.id)?.config ?? b.config })),
+      ...saved.filter((p) => !isBuiltin(p.id)),
+    ]
     const history: Session[] = (Array.isArray(raw.history) ? raw.history : [])
       .filter(
         (s: Session) =>
@@ -113,7 +125,7 @@ export function updatePreset(data: Data, id: string, change: Partial<Omit<Preset
 }
 
 export function removePreset(data: Data, id: string): Data {
-  if (id === SPARRING_ID) return data
+  if (isBuiltin(id)) return data
   const index = data.presets.findIndex((p) => p.id === id)
   if (index < 0) return data
   const presets = data.presets.filter((p) => p.id !== id)

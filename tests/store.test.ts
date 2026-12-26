@@ -17,10 +17,23 @@ const session = (id: string): Session => ({
   id, name: "Sparring", date: 1_700_000_000_000, durationMs: 60_000, rounds: 1, planned: 12,
 })
 
-test("premier lancement : Sparring seul, aucun historique", () => {
+test("premier lancement : Sparring et Fractionné libre, aucun historique", () => {
   const data = load(memory())
   assert.deepEqual(data, initialData())
-  assert.equal(data.presets[0]!.name, "Sparring")
+  assert.deepEqual(data.presets.map((p) => p.name), ["Sparring", "Fractionné libre"])
+  assert.equal(data.lastId, "sparring")
+})
+
+test("Fractionné libre garde ses réglages et ne se supprime pas", () => {
+  const storage = memory()
+  const config = { effort: 45, rest: 15, rounds: null, prep: 0 }
+  const data = updatePreset(initialData(), "libre", { config })
+  assert.equal(removePreset(data, "libre"), data)
+  save(storage, { ...data, lastId: "libre" })
+  const read = load(storage)
+  assert.deepEqual(read.presets[1], { id: "libre", name: "Fractionné libre", config })
+  assert.equal(read.presets.length, 2)
+  assert.equal(read.lastId, "libre")
 })
 
 test("favoris : ajout, renommage, réglage, suppression et relecture", () => {
@@ -30,11 +43,11 @@ test("favoris : ajout, renommage, réglage, suppression et relecture", () => {
   data = updatePreset(data, "sac", { name: "Sac", config: { effort: 90, rest: 30, rounds: null, prep: 0 } })
   assert.equal(save(storage, data), true)
   const read = load(storage)
-  assert.deepEqual(read.presets[1], { id: "sac", name: "Sac", config: { effort: 90, rest: 30, rounds: null, prep: 0 } })
+  assert.deepEqual(read.presets[2], { id: "sac", name: "Sac", config: { effort: 90, rest: 30, rounds: null, prep: 0 } })
   assert.equal(read.lastId, "sac")
   const removed = removePreset(read, "sac")
-  assert.equal(removed.presets.length, 1)
-  assert.equal(removed.lastId, "sparring")
+  assert.equal(removed.presets.length, 2)
+  assert.equal(removed.lastId, "libre")
 })
 
 test("un nom vide est refusé et Sparring ne se supprime pas", () => {
@@ -61,7 +74,7 @@ test("des données abîmées ne bloquent pas l'application", () => {
   assert.deepEqual(parseData("null"), initialData())
   const data = parseData(JSON.stringify({ presets: [{ id: "x", name: "X", config: { effort: -5, rest: 1e9 } }], history: [null, { id: 3 }] }))
   assert.equal(data.presets[0]!.id, "sparring")
-  assert.deepEqual(data.presets[1]!.config, { effort: 5, rest: 5999, rounds: 12, prep: 10 })
+  assert.deepEqual(data.presets[2]!.config, { effort: 5, rest: 5999, rounds: 12, prep: 10 })
   assert.deepEqual(data.history, [])
 })
 
