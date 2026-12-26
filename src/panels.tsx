@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
 import { clockText, LIMITS, parseClock, type Config } from "./engine.ts"
 import { Choices, Primary, Quiet, Round } from "./kit.tsx"
-import { cleanName, SPARRING_ID, type Preset } from "./store.ts"
+import { cleanName, isBuiltin, type Preset } from "./store.ts"
 
 export type PanelName = keyof Config | "favorite"
 
@@ -131,7 +131,7 @@ export function RoundsPanel({ value, onDone }: { value: number | null; onDone: (
 }
 
 export function FavoritePanel({ preset, suggestion, onSave, onRemove }: { preset: Preset; suggestion: string; onSave: (name: string) => void; onRemove: () => void }) {
-  const existing = preset.id !== SPARRING_ID
+  const existing = !isBuiltin(preset.id)
   const [name, setName] = React.useState(existing ? preset.name : suggestion)
   const [confirming, setConfirming] = React.useState(false)
   const ready = cleanName(name) !== ""

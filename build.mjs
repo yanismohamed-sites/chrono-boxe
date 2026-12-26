@@ -26,7 +26,7 @@ execFileSync("node_modules/.bin/tailwindcss", ["-i", "src/styles.css", "-o", `${
 
 const copy = (from, to) => fs.copyFileSync(from, `${OUT}/${to}`)
 for (const file of ["index.html", "manifest.webmanifest"]) copy(`static/${file}`, file)
-for (const file of ["apple-touch-icon.png", "icon-192.png", "icon-512.png"]) copy(`static/icons/${file}`, file)
+for (const file of ["apple-touch-icon.png", "icon-192.png", "icon-512.png", "partage.png"]) copy(`static/icons/${file}`, file)
 copy("node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2", "fonts/inter.woff2")
 copy("node_modules/@fontsource/barlow-condensed/files/barlow-condensed-latin-800-normal.woff2", "fonts/barlow-condensed-800.woff2")
 copy("node_modules/@fontsource-variable/inter/LICENSE", "fonts/inter-licence.txt")
@@ -37,7 +37,8 @@ const files = fs
   .readdirSync(OUT, { recursive: true, withFileTypes: true })
   .filter((entry) => entry.isFile())
   .map((entry) => `${entry.parentPath}/${entry.name}`.replace(/^public\//, ""))
-  .filter((file) => !file.endsWith(".txt"))
+  // L'image de partage et les licences ne servent pas hors ligne.
+  .filter((file) => !file.endsWith(".txt") && file !== "partage.png")
   .sort()
 const hash = createHash("sha256")
 for (const file of files) hash.update(file).update(fs.readFileSync(`${OUT}/${file}`))

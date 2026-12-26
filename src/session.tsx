@@ -139,32 +139,30 @@ export function Session({ name, config, onFinish, onExit }: { name: string; conf
   if (done) {
     const session = { durationMs: workedMs(config, elapsed), rounds: completedRounds(config, elapsed), planned: config.rounds }
     return (
-      <main className={cn("zone-sure fixed inset-0 mx-auto flex max-w-md flex-col px-5", TONES.off)}>
+      <main className={cn("zone-sure fixed inset-0 mx-auto flex max-w-md flex-col", TONES.off)}>
+        {/* Marges sur un bloc intérieur : zone-sure fixe déjà le padding de l'écran. */}
+        <div className="flex min-h-0 flex-1 flex-col px-5">
         <div role="status" className="flex flex-1 flex-col items-center justify-center gap-3 text-center">
           <h1 className="text-4xl font-bold">Séance terminée</h1>
           <p className="text-2xl font-semibold">{name}</p>
           <p className="text-lg text-muted-foreground">{roundsText(session)} en {durationText(session.durationMs / 1000)}</p>
         </div>
         <Primary autoFocus onClick={() => onExit(null)}>Revenir à l’accueil</Primary>
+        </div>
       </main>
     )
   }
 
   return (
     <div data-testid="session" data-tone={tone} className={cn("fixed inset-0", TONES[tone])}>
-      <main className="zone-sure mx-auto flex h-full max-w-md flex-col px-4">
+      <main className="zone-sure mx-auto flex h-full max-w-md flex-col">
+        <div className="flex min-h-0 flex-1 flex-col px-4">
         <h1 className="sr-only">Séance {name}</h1>
         <p role="status" className="sr-only">
           {paused ? "En pause" : alert ? "10 dernières secondes" : `${label}, ${rounds}`}
         </p>
-        <button
-          autoFocus
-          type="button"
-          aria-label={paused ? "Reprendre la séance" : "Mettre en pause"}
-          aria-describedby="etat"
-          onClick={toggle}
-          className="flex min-h-0 w-full flex-1 cursor-pointer flex-col items-center rounded-3xl outline-none focus-visible:ring-4 focus-visible:ring-current"
-        >
+        {/* Le bouton est la phrase visible ; son ::after étend la zone tactile à tout le chrono. */}
+        <div className="relative flex min-h-0 w-full flex-1 flex-col items-center text-center">
           <span id="etat" className="sr-only">{`${rounds}. ${label}. Reste ${spoken(moment.remainingMs)}.`}</span>
           <span className="mt-4 block text-4xl font-bold couche:mt-1 couche:text-2xl">{rounds}</span>
           <span className="mt-4 flex min-h-12 items-center justify-center couche:mt-1 couche:min-h-9">
@@ -178,11 +176,17 @@ export function Session({ name, config, onFinish, onExit }: { name: string; conf
           </span>
           <Digits remainingMs={moment.remainingMs} />
           <span className="mt-3 block text-2xl font-semibold couche:mt-1 couche:text-lg">{nextText(config, moment)}</span>
-          <span className="mt-4 flex items-center justify-center gap-2.5 text-lg font-semibold couche:mt-1 couche:text-base">
+          <button
+            autoFocus
+            type="button"
+            aria-describedby="etat"
+            onClick={toggle}
+            className="mt-1 flex min-h-12 w-full cursor-pointer items-center justify-center gap-2.5 text-lg font-semibold outline-none after:absolute after:inset-0 after:rounded-3xl focus-visible:after:ring-4 focus-visible:after:ring-current couche:mt-0 couche:min-h-11 couche:text-base"
+          >
             {paused ? <Play aria-hidden="true" className="size-6" fill="currentColor" strokeWidth={0} /> : <Pause aria-hidden="true" className="size-6" fill="currentColor" strokeWidth={0} />}
             {paused ? "Toucher pour reprendre" : "Toucher pour mettre en pause"}
-          </span>
-        </button>
+          </button>
+        </div>
         <HoldActionButton
           holdDuration={HOLD_MS}
           holdingLabel="Maintenir encore"
@@ -194,6 +198,7 @@ export function Session({ name, config, onFinish, onExit }: { name: string; conf
         >
           Maintenir pour arrêter
         </HoldActionButton>
+        </div>
       </main>
     </div>
   )

@@ -129,6 +129,47 @@ function audit() {
   return out
 }
 
+const AXE = path.resolve("node_modules/axe-core/axe.min.js")
+
+/* axe : règles WCAG A et AA, plus 2.5.3 (le nom lu contient le texte visible), désactivée par défaut. */
+async function axe(page) {
+  if (!(await page.evaluate(() => "axe" in window))) await page.addScriptTag({ path: AXE })
+  return page.evaluate(async () => {
+    const result = await window.axe.run(document, {
+      runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"] },
+      rules: { "label-content-name-mismatch": { enabled: true } },
+    })
+    return result.violations.map((v) => `${v.id} : ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)
+  })
+}
+
+/* Le bouton principal d'un panneau doit se voir en entier dès l'ouverture, sans défiler. */
+async function panelsFit(page, tag) {
+  const tiles = [[/^Effort /, "Valider l’effort", "effort"], [/^Repos /, "Valider le repos", "repos"], [/^Rounds /, "Valider les rounds", "rounds"], [/^Préparation /, "Valider la préparation", "preparation"]]
+  for (const [tile, ok, slug] of tiles) {
+    await page.getByRole("button", { name: tile }).click()
+    const button = page.getByRole("button", { name: ok, exact: true })
+    await button.waitFor()
+    await page.waitForTimeout(700)
+    const seen = await button.evaluate((el) => {
+      const box = el.getBoundingClientRect()
+      let scrolled = 0
+      for (let e = el.parentElement; e; e = e.parentElement) scrolled += e.scrollTop
+      return { bottom: Math.round(box.bottom), height: innerHeight, scrolled, hit: el.contains(document.elementFromPoint(box.x + box.width / 2, box.bottom - 4)) }
+    })
+    assert.ok(seen.bottom <= seen.height && seen.scrolled === 0 && seen.hit, `${tag} : « ${ok} » coupé ${JSON.stringify(seen)}`)
+    if (CAPTURES) await page.screenshot({ path: `${CAPTURES}/valider-${slug}-${tag}.png` })
+    await page.keyboard.press("Escape")
+    await page.getByRole("dialog").waitFor({ state: "detached" })
+  }
+}
+
+/* Marges latérales d'un bouton pleine largeur. */
+async function margins(locator, where) {
+  const [left, right] = await locator.evaluate((el) => [el.getBoundingClientRect().left, innerWidth - el.getBoundingClientRect().right])
+  assert.ok(left >= 16 && right >= 16, `${where} : marges ${left} et ${right} px`)
+}
+
 const browser = await chromium.launch()
 const summary = []
 
@@ -152,6 +193,7 @@ for (const viewport of viewports.filter((v) => !PART || PART === String(v.width)
     lowest = Math.min(lowest, r.min)
     assert.equal(r.scrollX, 0, `${tag} ${name} : défilement horizontal`)
     assert.deepEqual([...new Set(r.problems)], [], `${tag} ${name}`)
+    assert.deepEqual(await axe(page), [], `${tag} ${name} : axe`)
     if (CAPTURES) await page.screenshot({ path: `${CAPTURES}/${name}-${viewport.width}.png` })
   }
   const button = (name) => page.getByRole("button", { name, exact: typeof name === "string" })
@@ -178,9 +220,21 @@ for (const viewport of viewports.filter((v) => !PART || PART === String(v.width)
   await check("accueil")
   await button("Séance suivante").click()
   await page.getByRole("heading", { name: "Fractionné libre" }).waitFor()
-  assert.equal(await button("Effort : 0:30. Modifier").count(), 1)
+  assert.equal(await button("Effort 0:30").count(), 1)
   assert.equal(await page.locator("h2").evaluate((h) => h.scrollWidth <= h.clientWidth), true, "nom de séance entier")
   await check("libre")
+  await button("Enregistrer en favori").click()
+  assert.equal(await button("Supprimer le favori").count(), 0, "une séance fournie ne se supprime pas")
+  assert.equal(await button("Enregistrer le nom").count(), 0, "une séance fournie ne se renomme pas")
+  await button("Enregistrer le favori").click()
+  await page.getByRole("heading", { name: "Favori 1" }).waitFor()
+  await page.getByRole("dialog").waitFor({ state: "detached" })
+  assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem("chrono-boxe")).presets.map((p) => p.name)), ["Sparring", "Fractionné libre", "Favori 1"])
+  await button("Renommer ou supprimer").click()
+  await button("Supprimer le favori").click()
+  await button("Supprimer").click()
+  await page.getByRole("heading", { name: "Fractionné libre" }).waitFor()
+  await page.getByRole("dialog").waitFor({ state: "detached" })
   await button("Séance précédente").click()
   await page.getByRole("heading", { name: "Sparring" }).waitFor()
   await button("Tester le son").click()
@@ -188,7 +242,7 @@ for (const viewport of viewports.filter((v) => !PART || PART === String(v.width)
   await check("accueil-son")
 
   /* Panneaux */
-  await button("Effort : 3:00. Modifier").click()
+  await button("Effort 3:00").click()
   await check("panneau-effort")
   await button("Augmenter : Effort").click()
   const effort = page.getByRole("textbox", { name: "Effort, saisie au clavier" })
@@ -198,25 +252,25 @@ for (const viewport of viewports.filter((v) => !PART || PART === String(v.width)
   assert.equal(await effort.inputValue(), "1:30")
   await button("2:00").click()
   await button("Valider l’effort").click()
-  await button("Effort : 2:00. Modifier").waitFor()
+  await button("Effort 2:00").waitFor()
   await page.getByRole("dialog").waitFor({ state: "detached" })
 
-  await button("Rounds : 12. Modifier").click()
+  await button("Rounds 12").click()
   await page.getByRole("switch", { name: "Sans limite" }).click()
   await check("panneau-rounds")
   await button("Valider les rounds").click()
   assert.equal(await page.getByText("Durée sans limite").count(), 1)
   await page.getByRole("dialog").waitFor({ state: "detached" })
-  await button("Rounds : ∞. Modifier").click()
+  await button("Rounds ∞").click()
   await button("3").click()
   await button("Valider les rounds").click()
   await page.getByRole("dialog").waitFor({ state: "detached" })
 
-  await button("Préparation : 0:10. Modifier").click()
+  await button("Préparation 0:10").click()
   await check("panneau-preparation")
   await page.keyboard.press("Escape")
   await page.getByRole("dialog").waitFor({ state: "detached" })
-  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "Préparation : 0:10. Modifier", "le focus revient à la tuile")
+  assert.equal(await page.evaluate(() => document.activeElement?.innerText.replace(/\s+/g, " ")), "Préparation 0:10", "le focus revient à la tuile")
 
   /* Favoris */
   await button("Enregistrer en favori").click()
@@ -249,6 +303,7 @@ for (const viewport of viewports.filter((v) => !PART || PART === String(v.width)
   await button("Lancer la séance").click()
   assert.equal(await tone(), "prep")
   await check("preparation")
+  await margins(button("Maintenir pour arrêter"), `${tag} séance`)
   assert.equal(await page.evaluate(() => {
     const button = document.querySelector('[data-slot="hold-action-button"]')
     return button.querySelector("svg").getBoundingClientRect().top >= button.getBoundingClientRect().bottom
@@ -257,19 +312,19 @@ for (const viewport of viewports.filter((v) => !PART || PART === String(v.width)
   assert.equal(await tone(), "effort")
   assert.deepEqual(await sounds(), ["gong"])
   await check("effort")
-  await button("Mettre en pause").click()
+  await button("Toucher pour mettre en pause").click()
   assert.equal(await tone(), "off")
   const frozen = await page.getByTestId("seconds").textContent()
   await forward(60_000)
   assert.equal(await page.getByTestId("seconds").textContent(), frozen, "le temps ne bouge pas en pause")
   assert.equal((await page.evaluate(() => window.__wake)).at(-1), "relâché")
   await check("pause")
-  await button("Reprendre la séance").click()
+  await button("Toucher pour reprendre").click()
   assert.equal(await tone(), "effort")
   assert.equal((await page.evaluate(() => window.__wake)).at(-1), "demande")
   // Clavier : la zone du chrono a le focus, Espace met en pause puis reprend.
   await page.waitForTimeout(500)
-  await button("Mettre en pause").focus()
+  await button("Toucher pour mettre en pause").focus()
   await page.keyboard.press("Space")
   assert.equal(await tone(), "off")
   await page.waitForTimeout(500)
@@ -320,6 +375,7 @@ for (const viewport of viewports.filter((v) => !PART || PART === String(v.width)
   assert.deepEqual(await sounds(), ["gong", "claquettes", "triple", "gong", "claquettes", "triple", "gong", "claquettes", "triple"])
   await page.getByText("3 rounds en 8 min").waitFor()
   await check("terminee")
+  await margins(button("Revenir à l’accueil"), `${tag} séance terminée`)
   await button("Revenir à l’accueil").click()
 
   /* Historique */
@@ -348,11 +404,11 @@ for (const viewport of viewports.filter((v) => !PART || PART === String(v.width)
   await button("Retour à l’accueil").click()
 
   /* Sans limite et sans préparation */
-  await button("Rounds : 3. Modifier").click()
+  await button("Rounds 3").click()
   await page.getByRole("switch", { name: "Sans limite" }).click()
   await button("Valider les rounds").click()
   await page.getByRole("dialog").waitFor({ state: "detached" })
-  await button("Préparation : 0:10. Modifier").click()
+  await button("Préparation 0:10").click()
   await button("0 s").click()
   await button("Valider la préparation").click()
   await page.getByRole("dialog").waitFor({ state: "detached" })
@@ -376,11 +432,22 @@ for (const viewport of viewports.filter((v) => !PART || PART === String(v.width)
   if (viewport.width < 500) {
     await page.setViewportSize({ width: 375, height: 667 })
     await check("petit")
+    await panelsFit(page, "375x667")
     await button("Lancer la séance").click()
     await check("petit-effort")
+    await margins(button("Maintenir pour arrêter"), "375x667 séance")
     await hold(1500)
+    await page.setViewportSize({ width: 390, height: 664 })
+    await panelsFit(page, "390x664")
     await page.setViewportSize(viewport)
   }
+
+  await panelsFit(page, tag)
+  const share = await page.locator('meta[property="og:image"]').getAttribute("content")
+  assert.equal(share, "https://chrono-boxe.yanismohamed.dev/partage.png")
+  assert.equal(await page.locator('meta[name="twitter:image"]').getAttribute("content"), share)
+  const png = fs.readFileSync(path.join(ROOT, "partage.png"))
+  assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [1200, 630])
 
   assert.deepEqual(errors, [], `${tag} : erreurs console`)
   assert.deepEqual(external, [], `${tag} : requêtes externes`)

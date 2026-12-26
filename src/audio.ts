@@ -1,5 +1,6 @@
 // Lecture des sons avec Web Audio. Sur iPhone, ce canal se mélange à la musique en cours
 // (il ne la coupe pas) mais il se tait quand le mode silencieux est activé.
+import { LATE_MS } from "./engine.ts"
 import { RATE, render, type Sound } from "./sounds.ts"
 
 let context: AudioContext | null = null
@@ -49,14 +50,25 @@ export function unlock() {
 export function play(sound: Sound, delay = 0) {
   const ctx = audio()
   if (!ctx) return
+  const asked = Date.now()
+  const start = () => {
+    // Son coupé trop longtemps : le signal n'a plus de sens. Sans ce tri, Web Audio
+    // garderait tous les signaux et les ferait sonner ensemble à la reprise.
+    if (ctx.state !== "running" || Date.now() - asked > LATE_MS) return
+    try {
+      const source = ctx.createBufferSource()
+      source.buffer = buffer(ctx, sound)
+      source.connect(ctx.destination)
+      source.start(ctx.currentTime + delay)
+    } catch {
+      /* Dégradation silencieuse. */
+    }
+  }
+  if (ctx.state === "running") return start()
   try {
-    if (ctx.state !== "running") void ctx.resume().catch(() => {})
-    const source = ctx.createBufferSource()
-    source.buffer = buffer(ctx, sound)
-    source.connect(ctx.destination)
-    source.start(ctx.currentTime + delay)
+    void ctx.resume().then(start, () => {})
   } catch {
-    /* Dégradation silencieuse. */
+    /* Son indisponible : le chrono continue sans bruit. */
   }
 }
 

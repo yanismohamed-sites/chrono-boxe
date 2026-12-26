@@ -9,16 +9,18 @@ import { Primary, Quiet, Screen } from "./kit.tsx"
 import { DurationPanel, FavoritePanel, PANEL_TITLES, RoundsPanel, type PanelName } from "./panels.tsx"
 import { addPreset, isBuiltin, removePreset, updatePreset, type Data, type Preset } from "./store.ts"
 
+/** Hauteur d'un panneau de réglage avec son bouton « Valider », encoche du bas comprise. */
+const PANEL_PX = 540
+
 function Tile({ label, value, onClick }: { label: string; value: string; onClick: () => void }) {
   return (
     <Button
       variant="secondary"
-      aria-label={`${label} : ${value}. Modifier`}
       aria-haspopup="dialog"
       onClick={onClick}
       className="h-34 w-full min-w-0 flex-col items-start justify-between gap-0 rounded-3xl p-4 bas:h-26 bas:p-3"
     >
-      <span className="text-lg font-medium">{label}</span>
+      <span className="text-lg font-medium">{label}</span>{" "}
       <span className="chiffres text-[68px] leading-none bas:text-[52px]">{value}</span>
     </Button>
   )
@@ -49,6 +51,8 @@ export function Home({ data, update, preset, notice, onStart, onHistory }: { dat
   const { effort, rest, rounds, prep } = preset.config
   const total = totalMs({ ...preset.config, prep: 0 })
   const favorite = !isBuiltin(preset.id)
+  // Sur un petit iPhone le panneau monte plus haut : « Valider » se voit sans défiler.
+  const height = Math.min(0.94, Math.max(0.64, Math.ceil((PANEL_PX / window.innerHeight) * 100) / 100))
 
   return (
     <Screen>
@@ -102,7 +106,7 @@ export function Home({ data, update, preset, notice, onStart, onHistory }: { dat
         open={panel !== null}
         onOpenChange={onOpenChange}
         title={panel ? PANEL_TITLES[panel] : ""}
-        detents={panel === "favorite" ? [0.92] : [0.64]}
+        detents={[panel === "favorite" ? 0.92 : height]}
       >
         {panel === "rounds" ? (
           <RoundsPanel value={rounds} onDone={(value) => set({ rounds: value })} />
