@@ -98,7 +98,14 @@ export function Home({ data, update, preset, notice, onStart, onHistory }: { dat
         </Quiet>
       </div>
 
-      <div className="sticky bottom-0 mt-auto bg-background px-5 pt-3 pb-1">
+      {/* Au-dessus du bouton principal, qui ne change pas de place. */}
+      <p className="mt-auto pt-2 text-center">
+        <a href="./mentions-legales.html" className="inline-flex min-h-11 items-center rounded-xl px-3 text-sm text-muted-foreground underline underline-offset-4 outline-none focus-visible:ring-4 focus-visible:ring-ring">
+          Mentions légales
+        </a>
+      </p>
+
+      <div className="sticky bottom-0 bg-background px-5 pt-3 pb-1">
         <Primary onClick={onStart}>Lancer la séance</Primary>
       </div>
 

@@ -25,7 +25,7 @@ execFileSync("node_modules/.bin/tailwindcss", ["-i", "src/styles.css", "-o", `${
 })
 
 const copy = (from, to) => fs.copyFileSync(from, `${OUT}/${to}`)
-for (const file of ["index.html", "manifest.webmanifest"]) copy(`static/${file}`, file)
+for (const file of ["index.html", "mentions-legales.html", "manifest.webmanifest"]) copy(`static/${file}`, file)
 for (const file of ["apple-touch-icon.png", "icon-192.png", "icon-512.png", "partage.png"]) copy(`static/icons/${file}`, file)
 copy("node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2", "fonts/inter.woff2")
 copy("node_modules/@fontsource/barlow-condensed/files/barlow-condensed-latin-800-normal.woff2", "fonts/barlow-condensed-800.woff2")

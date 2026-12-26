@@ -88,7 +88,7 @@ function audit() {
     return (x + 0.05) / (y + 0.05)
   }
   // Quand un panneau est ouvert, lui seul est contrôlé.
-  const root = document.querySelector('[role="dialog"]') ?? document.querySelector("#app")
+  const root = document.querySelector('[role="dialog"]') ?? document.querySelector("#app") ?? document.body
   const hidden = (el) => {
     for (let e = el; e; e = e.parentElement) {
       const s = getComputedStyle(e)
@@ -170,6 +170,32 @@ async function margins(locator, where) {
   assert.ok(left >= 16 && right >= 16, `${where} : marges ${left} et ${right} px`)
 }
 
+/* Mentions légales : ouverture au clavier, contenu, fermeture par le lien de retour. */
+async function legal(page, check, name) {
+  const link = page.getByRole("link", { name: "Mentions légales" })
+  const box = await link.boundingBox()
+  const start = await page.getByRole("button", { name: "Lancer la séance" }).boundingBox()
+  assert.ok(box.height >= 44 && box.y + box.height <= start.y, `${name} : lien entier au-dessus du bouton principal`)
+  await link.focus()
+  await page.keyboard.press("Enter")
+  await page.getByRole("heading", { level: 1, name: "Mentions légales" }).waitFor()
+  const text = await page.locator("main").innerText()
+  for (const expected of [
+    "Éditeur non professionnel, personne physique.",
+    "Hetzner Online GmbH, Industriestr. 25, 91710 Gunzenhausen, Allemagne. Téléphone : +49 9831 505-0.",
+    "Le contact administratif passe par l’hébergeur.",
+    "uniquement sur cet appareil",
+    "Aucun compte, aucun cookie, aucun suivi",
+    "Le serveur peut conserver des journaux techniques de connexion.",
+  ])
+    assert.ok(text.includes(expected), `${name} : « ${expected} » absent`)
+  assert.equal(/@|github|composents/i.test(await page.content()), false, "aucune adresse ni dépôt")
+  assert.equal(await page.locator("script").count(), 0, "page sans script")
+  await check(name)
+  await page.getByRole("link", { name: "Retour au chrono" }).click()
+  await page.getByRole("button", { name: "Lancer la séance" }).waitFor()
+}
+
 const browser = await chromium.launch()
 const summary = []
 
@@ -218,6 +244,8 @@ for (const viewport of viewports.filter((v) => !PART || PART === String(v.width)
   await page.getByRole("heading", { name: "Sparring" }).waitFor()
   assert.equal(await page.getByText("Durée totale 47 min").count(), 1)
   await check("accueil")
+  await legal(page, check, "mentions")
+  await page.getByRole("heading", { name: "Sparring" }).waitFor()
   await button("Séance suivante").click()
   await page.getByRole("heading", { name: "Fractionné libre" }).waitFor()
   assert.equal(await button("Effort 0:30").count(), 1)
@@ -432,6 +460,7 @@ for (const viewport of viewports.filter((v) => !PART || PART === String(v.width)
   if (viewport.width < 500) {
     await page.setViewportSize({ width: 375, height: 667 })
     await check("petit")
+    await legal(page, check, "mentions-petit")
     await panelsFit(page, "375x667")
     await button("Lancer la séance").click()
     await check("petit-effort")
@@ -452,6 +481,19 @@ for (const viewport of viewports.filter((v) => !PART || PART === String(v.width)
   assert.deepEqual(errors, [], `${tag} : erreurs console`)
   assert.deepEqual(external, [], `${tag} : requêtes externes`)
   summary.push(`${tag} : parcours complet, 0 erreur console, 0 requête externe, contraste mini ${lowest}`)
+  await context.close()
+}
+
+/* Mentions légales lisibles sans JavaScript */
+if (!PART || PART === "offline") {
+  const context = await browser.newContext({ viewport: { width: 375, height: 667 }, javaScriptEnabled: false })
+  const page = await context.newPage()
+  await page.goto(BASE)
+  await page.getByRole("link", { name: "Mentions légales" }).click()
+  await page.getByText("Hetzner Online GmbH").waitFor()
+  await page.getByRole("link", { name: "Retour au chrono" }).click()
+  await page.getByRole("heading", { level: 1, name: "Chrono boxe" }).waitFor()
+  summary.push("sans JavaScript : mentions ouvertes puis fermées")
   await context.close()
 }
 
@@ -481,6 +523,10 @@ if (!PART || PART === "offline") {
   await page.evaluate(() => document.fonts.ready)
   assert.equal(await page.evaluate(() => document.fonts.check('800 40px "Barlow Condensed"')), true)
   assert.equal(await page.evaluate(() => fetch("/health").then((r) => r.status, () => "hors ligne")), "hors ligne")
+  await page.getByRole("link", { name: "Mentions légales" }).click()
+  await page.getByText("Hetzner Online GmbH").waitFor()
+  await page.getByRole("link", { name: "Retour au chrono" }).click()
+  await page.getByRole("button", { name: "Lancer la séance" }).waitFor()
   summary.push(`hors ligne : ${cached.length} fichiers gardés, rechargement sans serveur réussi, /health jamais intercepté`)
   await context.close()
 }

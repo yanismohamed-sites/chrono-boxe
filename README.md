@@ -18,6 +18,7 @@ make check
 - Les sons se mélangent avec la musique du téléphone et se taisent en mode silencieux.
 - La séance en cours n'est pas reprise si iOS ferme l'application.
 - Favoris et historique restent sur l'appareil (`localStorage`).
+- Mentions légales : `static/mentions-legales.html`, page sans JavaScript (éditeur non professionnel, aucune adresse de contact publiée).
 
 ## Composants
 

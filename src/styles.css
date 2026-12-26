@@ -1,5 +1,6 @@
 @import "tailwindcss" source(none);
 @source "./";
+@source "../static/*.html";
 
 @custom-variant dark (&:is(.dark *));
 /* Téléphone couché : les chiffres passent sur une seule ligne. */
