@@ -1,0 +1,39 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Contrôler les fichiers de la vitrine
+        run: make check
+      - name: Tester la page avec Caddy sans port publié
+        run: |
+          set -euo pipefail
+          test -d public && ! test -L public
+          test -z "$(find public -type l -print -quit)"
+          id="$(docker run --detach --rm --network none --read-only --security-opt no-new-privileges \
+            -v "$GITHUB_WORKSPACE/public:/srv:ro" \
+            caddy@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7 \
+            caddy file-server --root /srv --listen :8080)"
+          trap 'docker rm -f "$id" >/dev/null || true' EXIT
+          for _ in {1..10}; do
+            if docker exec "$id" wget -qO- http://127.0.0.1:8080/ > "$RUNNER_TEMP/result"; then
+              cmp public/index.html "$RUNNER_TEMP/result"
+              exit 0
+            fi
+            sleep 1
+          done
+          exit 1
+      - name: Révision testée
+        run: echo "Commit testé \`$GITHUB_SHA\`" >> "$GITHUB_STEP_SUMMARY"
