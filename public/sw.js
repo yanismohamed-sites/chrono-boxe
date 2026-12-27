@@ -1,6 +1,6 @@
 // Fonctionnement hors ligne : les fichiers du chrono sont gardés sur l'appareil.
 // /health n'est jamais intercepté ni mis en cache : il doit toujours venir du serveur.
-const CACHE = "chrono-boxe-35986d7b59e0"
+const CACHE = "chrono-boxe-a04671ba4653"
 const FILES = ["./app.css","./app.js","./apple-touch-icon.png","./fonts/barlow-condensed-800.woff2","./fonts/inter.woff2","./icon-192.png","./icon-512.png","./","./manifest.webmanifest","./mentions-legales.html"]
 
 self.addEventListener("install", (event) => {

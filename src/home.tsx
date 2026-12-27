@@ -63,11 +63,12 @@ export function Home({ data, update, preset, notice, onStart, onHistory, onFavor
   return (
     <Screen>
       <h1 className="sr-only">Chrono boxe</h1>
-      <div className="flex h-14 shrink-0 items-center justify-between px-3">
-        <Quiet onClick={onHistory}>Historique</Quiet>
-        <Quiet onClick={onFavorites}>Favoris</Quiet>
+      {/* Sous 340 px, les trois boutons ne tiennent qu'avec des marges réduites. */}
+      <div className="flex h-14 shrink-0 items-center justify-between px-3 max-[340px]:px-2">
+        <Quiet className="max-[340px]:px-2" onClick={onHistory}>Historique</Quiet>
+        <Quiet className="max-[340px]:px-2" onClick={onFavorites}>Favoris</Quiet>
         <Quiet
-          className="underline underline-offset-4"
+          className="underline underline-offset-4 max-[340px]:px-2"
           onClick={() => {
             testSound()
             setHint(true)

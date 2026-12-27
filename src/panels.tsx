@@ -84,7 +84,7 @@ export function DurationPanel({ field, value, onDone }: { field: keyof typeof CH
           setDraft(null)
         }}
       />
-      <p className="text-center text-[15px] text-muted-foreground">{field === "pause" ? "Repos en plus entre deux séries." : TYPING}</p>
+      <p className="text-center text-[15px] text-muted-foreground">{field === "pause" ? "Remplace le dernier repos de la série." : TYPING}</p>
       <Primary onClick={() => onDone(result)}>{DONE[field]}</Primary>
     </div>
   )

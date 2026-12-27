@@ -194,6 +194,14 @@ async function focusAll(page, where) {
   return Math.min(...seen.values())
 }
 
+/* Le panneau prend le focus à l'image suivante : écrire avant coupait la fin du nom. */
+async function nameFavorite(page, name) {
+  await page.waitForFunction(() => document.querySelector("[role=dialog][data-state=open]")?.contains(document.activeElement))
+  const field = page.getByRole("textbox", { name: "Nom du favori" })
+  await field.fill(name)
+  assert.equal(await field.inputValue(), name)
+}
+
 const AXE = path.resolve("node_modules/axe-core/axe.min.js")
 
 /* axe : règles WCAG A et AA, plus 2.5.3 (le nom lu contient le texte visible), désactivée par défaut. */
@@ -369,13 +377,13 @@ for (const viewport of viewports.filter((v) => !PART || PART === String(v.width)
 
   /* Favoris */
   await button("Enregistrer en favori").click()
-  await page.getByRole("textbox", { name: "Nom du favori" }).fill("Sac lourd")
+  await nameFavorite(page, "Sac lourd")
   await check("panneau-favori")
   await button("Enregistrer le favori").click()
   await page.getByRole("heading", { name: "Sac lourd" }).waitFor()
   await page.getByRole("dialog").waitFor({ state: "detached" })
   await button("Renommer ou supprimer").click()
-  await page.getByRole("textbox", { name: "Nom du favori" }).fill("Sac")
+  await nameFavorite(page, "Sac")
   await button("Enregistrer le nom").click()
   await page.getByRole("heading", { name: "Sac", exact: true }).waitFor()
   await page.getByRole("dialog").waitFor({ state: "detached" })
@@ -548,6 +556,18 @@ for (const viewport of viewports.filter((v) => !PART || PART === String(v.width)
   for (const tile of ["Effort 0:30", "Repos 0:30", "Répétitions 4", "Pause globale 1:00", "Séries 3", "Préparation 0:10"]) await button(tile).waitFor()
   await page.getByText("Durée totale 12 min 30").waitFor()
   await check("series")
+  /* Très petits écrans : la barre du haut tient en entier. */
+  if (viewport.width < 500) {
+    for (const width of [320, 330]) {
+      await page.setViewportSize({ width, height: 568 })
+      await check(`accueil-${width}`)
+      for (const name of ["Historique", "Favoris", "Tester le son"]) {
+        const cut = await button(name).evaluate((el) => ({ bar: el.parentElement.scrollWidth - el.parentElement.clientWidth, right: Math.ceil(el.getBoundingClientRect().right - innerWidth) }))
+        assert.ok(cut.bar <= 0 && cut.right <= 0, `${width} px, ${name} : barre du haut coupée ${JSON.stringify(cut)}`)
+      }
+    }
+    await page.setViewportSize(viewport)
+  }
   const rings = [await focusAll(page, `${tag} accueil fractionné`)]
   const settle = async (tile, chip, ok) => {
     await button(tile).click()
@@ -586,7 +606,7 @@ for (const viewport of viewports.filter((v) => !PART || PART === String(v.width)
   await settle("Séries 3", "2", "Valider les séries")
   await page.getByText("Durée totale 4 min").waitFor()
   await button("Enregistrer en favori").click()
-  await page.getByRole("textbox", { name: "Nom du favori" }).fill("Fractions")
+  await nameFavorite(page, "Fractions")
   await button("Enregistrer le favori").click()
   await page.getByRole("heading", { name: "Fractions" }).waitFor()
   await page.getByRole("dialog").waitFor({ state: "detached" })
@@ -699,7 +719,7 @@ for (const viewport of viewports.filter((v) => !PART || PART === String(v.width)
   // Régler, enregistrer, recharger, retrouver dans le menu, rechoisir, renommer, supprimer.
   await settle("Pause globale 1:00", "2:00", "Valider la pause")
   await button("Enregistrer en favori").click()
-  await page.getByRole("textbox", { name: "Nom du favori" }).fill("Circuit")
+  await nameFavorite(page, "Circuit")
   await button("Enregistrer le favori").click()
   await page.getByRole("heading", { name: "Circuit" }).waitFor()
   await page.getByRole("dialog").waitFor({ state: "detached" })
@@ -719,7 +739,7 @@ for (const viewport of viewports.filter((v) => !PART || PART === String(v.width)
   assert.equal((await stored()).lastId, made.id)
   await button("Favoris").click()
   await button("Modifier Circuit").click()
-  await page.getByRole("textbox", { name: "Nom du favori" }).fill("Circuit court")
+  await nameFavorite(page, "Circuit court")
   await button("Enregistrer le nom").click()
   await page.getByRole("dialog").waitFor({ state: "detached" })
   await page.reload()
@@ -737,7 +757,7 @@ for (const viewport of viewports.filter((v) => !PART || PART === String(v.width)
     // Un favori se crée depuis un chrono de base : repasser dessus après le premier.
     if (name !== "Cordes") await button("Séance suivante").click()
     await button("Enregistrer en favori").click()
-    await page.getByRole("textbox", { name: "Nom du favori" }).fill(name)
+    await nameFavorite(page, name)
     await button("Enregistrer le favori").click()
     await page.getByRole("heading", { name }).waitFor()
     await page.getByRole("dialog").waitFor({ state: "detached" })
@@ -752,7 +772,7 @@ for (const viewport of viewports.filter((v) => !PART || PART === String(v.width)
   const favoritesRings = [await focusAll(page, `${tag} favoris`)]
   await check("favoris-liste")
   if (viewport.width < 500)
-    for (const [width, height] of [[375, 667], [390, 664]]) {
+    for (const [width, height] of [[320, 568], [375, 667], [390, 664]]) {
       await page.setViewportSize({ width, height })
       await check(`favoris-${width}x${height}`)
       await page.setViewportSize(viewport)
@@ -781,7 +801,7 @@ for (const viewport of viewports.filter((v) => !PART || PART === String(v.width)
       assert.ok(ok.y + ok.height <= height, `${width}x${height} : « Enregistrer le nom » visible sans défiler`)
       await page.setViewportSize(viewport)
     }
-  await page.getByRole("textbox", { name: "Nom du favori" }).fill("Sac")
+  await nameFavorite(page, "Sac")
   await button("Enregistrer le nom").click()
   await page.getByRole("dialog").waitFor({ state: "detached" })
   await button("Modifier Sac").click()
@@ -879,7 +899,7 @@ if (!PART || PART === "favoris") {
   const click = (page, name) => page.getByRole("button", { name, exact: true }).click()
   const favorite = async (page, name) => {
     await click(page, "Enregistrer en favori")
-    await page.getByRole("textbox", { name: "Nom du favori" }).fill(name)
+    await nameFavorite(page, name)
     await click(page, "Enregistrer le favori")
     await heading(page, name)
     await page.getByRole("dialog").waitFor({ state: "detached" })
