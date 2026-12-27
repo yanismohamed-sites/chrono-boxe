@@ -1,7 +1,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import {
-  clockText, completedRounds, durationText, elapsedOf, isAlert, momentAt, parseClock,
+  clockText, completedEfforts, durationText, elapsedOf, isAlert, momentAt, parseClock,
   pauseClock, resumeClock, signalsBetween, signalToPlay, stacked, startClock, totalMs,
   workedMs, worthSaving, type Config,
 } from "../src/engine.ts"
@@ -24,16 +24,16 @@ function replay(config: Config, untilMs: number, step = 100) {
 test("sparring : 3:00 d'effort, 1:00 de repos, 10 s de préparation par défaut", () => {
   assert.deepEqual(SPARRING, { effort: 180, rest: 60, rounds: 12, prep: 10 })
   assert.equal(totalMs(SPARRING), (10 + 12 * 180 + 11 * 60) * 1000)
-  assert.deepEqual(momentAt(SPARRING, 0), { phase: "prep", round: 1, remainingMs: 10_000 })
-  assert.deepEqual(momentAt(SPARRING, 10_000), { phase: "effort", round: 1, remainingMs: 180_000 })
-  assert.deepEqual(momentAt(SPARRING, 190_000), { phase: "rest", round: 1, remainingMs: 60_000 })
-  assert.deepEqual(momentAt(SPARRING, 250_000), { phase: "effort", round: 2, remainingMs: 180_000 })
+  assert.deepEqual(momentAt(SPARRING, 0), { phase: "prep", round: 1, rep: 1, remainingMs: 10_000 })
+  assert.deepEqual(momentAt(SPARRING, 10_000), { phase: "effort", round: 1, rep: 1, remainingMs: 180_000 })
+  assert.deepEqual(momentAt(SPARRING, 190_000), { phase: "rest", round: 1, rep: 1, remainingMs: 60_000 })
+  assert.deepEqual(momentAt(SPARRING, 250_000), { phase: "effort", round: 2, rep: 1, remainingMs: 180_000 })
 })
 
 test("préparation à 0 s : le premier round part tout de suite, avec un gong", () => {
   const config = { ...SPARRING, prep: 0 }
   assert.equal(momentAt(config, 0).phase, "effort")
-  assert.deepEqual(signalToPlay(config, -1, 0), { kind: "start", atMs: 0, round: 1 })
+  assert.deepEqual(signalToPlay(config, -1, 0), { kind: "start", atMs: 0, round: 1, rep: 1 })
 })
 
 test("préparation réglable", () => {
@@ -46,7 +46,7 @@ test("le dernier round n'a pas de repos et la séance se termine", () => {
   const config = { effort: 30, rest: 15, rounds: 2, prep: 0 }
   assert.equal(totalMs(config), 75_000)
   assert.equal(momentAt(config, 74_999).phase, "effort")
-  assert.deepEqual(momentAt(config, 75_000), { phase: "done", round: 2, remainingMs: 0 })
+  assert.deepEqual(momentAt(config, 75_000), { phase: "done", round: 2, rep: 1, remainingMs: 0 })
 })
 
 test("signaux d'un fractionné libre : gong, 10 s, triple gong, fin", () => {
@@ -85,7 +85,7 @@ test("sans limite : les rounds continuent", () => {
   const config: Config = { effort: 180, rest: 60, rounds: null, prep: 10 }
   assert.equal(totalMs(config), null)
   const later = 10_000 + 240_000 * 150 + 1000
-  assert.deepEqual(momentAt(config, later), { phase: "effort", round: 151, remainingMs: 179_000 })
+  assert.deepEqual(momentAt(config, later), { phase: "effort", round: 151, rep: 1, remainingMs: 179_000 })
   assert.equal(signalToPlay(config, later - 2000, 10_000 + 240_000 * 151)?.kind, "start")
 })
 
@@ -117,12 +117,12 @@ test("la pause ne fait pas sonner deux fois le même signal", () => {
 })
 
 test("rounds effectués, durée réelle et règle d'enregistrement d'un arrêt", () => {
-  assert.equal(completedRounds(SPARRING, 5_000), 0)
-  assert.equal(completedRounds(SPARRING, 189_999), 0)
-  assert.equal(completedRounds(SPARRING, 190_000), 1)
-  assert.equal(completedRounds(SPARRING, 260_000), 1)
-  assert.equal(completedRounds(SPARRING, 430_000), 2)
-  assert.equal(completedRounds(SPARRING, totalMs(SPARRING)! + 9000), 12)
+  assert.equal(completedEfforts(SPARRING, 5_000), 0)
+  assert.equal(completedEfforts(SPARRING, 189_999), 0)
+  assert.equal(completedEfforts(SPARRING, 190_000), 1)
+  assert.equal(completedEfforts(SPARRING, 260_000), 1)
+  assert.equal(completedEfforts(SPARRING, 430_000), 2)
+  assert.equal(completedEfforts(SPARRING, totalMs(SPARRING)! + 9000), 12)
   assert.equal(workedMs(SPARRING, totalMs(SPARRING)! + 9000), 47 * 60_000)
   assert.equal(worthSaving(SPARRING, 69_999), false)
   assert.equal(worthSaving(SPARRING, 70_000), true)

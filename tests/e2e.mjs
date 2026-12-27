@@ -1,9 +1,10 @@
 // Parcours réel dans Chromium sur public/ servi en local : npm run build && npm run e2e
 // CAPTURES=/dossier pour enregistrer des images des écrans.
-// PART=390, 1440 ou offline pour ne lancer qu'une partie (les trois peuvent tourner en même temps).
+// PART=390, 1440, offline ou favoris pour ne lancer qu'une partie (elles peuvent tourner en même temps).
 import assert from "node:assert/strict"
 import fs from "node:fs"
 import http from "node:http"
+import os from "node:os"
 import path from "node:path"
 import { chromium } from "playwright"
 
@@ -129,6 +130,70 @@ function audit() {
   return out
 }
 
+/* Contour clavier de l'élément qui a le focus : au moins 3:1 contre le fond (WCAG 1.4.11). */
+function focusRing() {
+  const canvas = document.createElement("canvas")
+  canvas.width = canvas.height = 1
+  const g = canvas.getContext("2d", { willReadFrequently: true })
+  const rgba = (css) => {
+    g.clearRect(0, 0, 1, 1)
+    g.fillStyle = css
+    g.fillRect(0, 0, 1, 1)
+    const d = g.getImageData(0, 0, 1, 1).data
+    return [d[0], d[1], d[2], d[3] / 255]
+  }
+  const over = (top, base) => [0, 1, 2].map((i) => top[i] * top[3] + base[i] * (1 - top[3])).concat(1)
+  const lum = (c) => {
+    const f = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4 }
+    return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2])
+  }
+  const el = document.activeElement
+  if (!el || el === document.body) return null
+  const chain = []
+  for (let e = el.parentElement; e; e = e.parentElement) chain.unshift(e)
+  let back = rgba(getComputedStyle(document.body).backgroundColor)
+  for (const e of chain) back = over(rgba(getComputedStyle(e).backgroundColor), back)
+  const colors = []
+  let native = false
+  for (const pseudo of [null, "::after"]) {
+    const s = getComputedStyle(el, pseudo)
+    if (pseudo && s.content === "none") continue
+    if (s.outlineStyle === "auto") native = true
+    else if (s.outlineStyle !== "none" && parseFloat(s.outlineWidth) >= 2) colors.push(rgba(s.outlineColor))
+    for (const layer of s.boxShadow.split(/,(?![^(]*\))/)) {
+      const color = /(rgba?|oklab|oklch|color)\([^)]*\)/.exec(layer)?.[0]
+      const spread = [...layer.replace(color, "").matchAll(/(-?[\d.]+)px/g)].map((m) => Number(m[1]))[3]
+      if (color && spread >= 2 && !layer.includes("inset")) colors.push(rgba(color))
+    }
+  }
+  const ratios = colors.map((c) => {
+    const [x, y] = [lum(over(c, back)), lum(back)].sort((p, q) => q - p)
+    return (x + 0.05) / (y + 0.05)
+  })
+  const name = (el.getAttribute("aria-label") ?? el.innerText ?? el.tagName).replace(/\s+/g, " ").slice(0, 40)
+  return { name, ratio: native ? 21 : Math.round(Math.max(0, ...ratios) * 100) / 100 }
+}
+
+/* Parcourt l'écran à la touche Tab et mesure chaque contour. */
+async function focusAll(page, where) {
+  const seen = new Map()
+  // Un panneau prend le focus à l'ouverture : attendre, sinon la première touche part trop tôt.
+  if (await page.locator("[role=dialog][data-state=open]").count())
+    await page.waitForFunction(() => document.querySelector("[role=dialog][data-state=open]").contains(document.activeElement))
+  for (let i = 0; i < 30; i++) {
+    await page.keyboard.press("Tab")
+    await page.waitForTimeout(220)
+    const ring = await page.evaluate(focusRing)
+    if (!ring) continue
+    if (seen.has(ring.name)) break
+    seen.set(ring.name, ring.ratio)
+  }
+  assert.ok(seen.size > 0, `${where} : rien au clavier`)
+  const weak = [...seen].filter(([, ratio]) => ratio < 3)
+  assert.deepEqual(weak, [], `${where} : contour clavier trop faible`)
+  return Math.min(...seen.values())
+}
+
 const AXE = path.resolve("node_modules/axe-core/axe.min.js")
 
 /* axe : règles WCAG A et AA, plus 2.5.3 (le nom lu contient le texte visible), désactivée par défaut. */
@@ -144,8 +209,10 @@ async function axe(page) {
 }
 
 /* Le bouton principal d'un panneau doit se voir en entier dès l'ouverture, sans défiler. */
-async function panelsFit(page, tag) {
-  const tiles = [[/^Effort /, "Valider l’effort", "effort"], [/^Repos /, "Valider le repos", "repos"], [/^Rounds /, "Valider les rounds", "rounds"], [/^Préparation /, "Valider la préparation", "preparation"]]
+const SPARRING_TILES = [[/^Effort /, "Valider l’effort", "effort"], [/^Repos /, "Valider le repos", "repos"], [/^Rounds /, "Valider les rounds", "rounds"], [/^Préparation /, "Valider la préparation", "preparation"]]
+const SPLIT_TILES = [[/^Effort /, "Valider l’effort", "effort"], [/^Repos /, "Valider le repos", "repos"], [/^Répétitions /, "Valider les répétitions", "repetitions"], [/^Pause globale /, "Valider la pause", "pause-globale"], [/^Séries /, "Valider les séries", "series"], [/^Préparation /, "Valider la préparation", "preparation"]]
+
+async function panelsFit(page, tag, tiles = SPARRING_TILES) {
   for (const [tile, ok, slug] of tiles) {
     await page.getByRole("button", { name: tile }).click()
     const button = page.getByRole("button", { name: ok, exact: true })
@@ -472,6 +539,156 @@ for (const viewport of viewports.filter((v) => !PART || PART === String(v.width)
   }
 
   await panelsFit(page, tag)
+
+  /* Fractionné : séries et pause globale */
+  await page.getByRole("heading", { name: "Sparring" }).waitFor()
+  assert.equal(await page.getByRole("button", { name: /^(Répétitions|Pause globale|Séries) / }).count(), 0, "Sparring reste à quatre réglages")
+  await button("Séance suivante").click()
+  await page.getByRole("heading", { name: "Fractionné libre" }).waitFor()
+  for (const tile of ["Effort 0:30", "Repos 0:30", "Répétitions 4", "Pause globale 1:00", "Séries 3", "Préparation 0:10"]) await button(tile).waitFor()
+  await page.getByText("Durée totale 12 min 30").waitFor()
+  await check("series")
+  const rings = [await focusAll(page, `${tag} accueil fractionné`)]
+  const settle = async (tile, chip, ok) => {
+    await button(tile).click()
+    await button(chip).click()
+    await button(ok).click()
+    await page.getByRole("dialog").waitFor({ state: "detached" })
+  }
+  await button("Répétitions 4").click()
+  await check("panneau-repetitions")
+  rings.push(await focusAll(page, `${tag} panneau répétitions`))
+  await page.keyboard.press("Escape")
+  await page.getByRole("dialog").waitFor({ state: "detached" })
+  await button("Pause globale 1:00").click()
+  await check("panneau-pause-globale")
+  rings.push(await focusAll(page, `${tag} panneau pause`))
+  await page.keyboard.press("Escape")
+  await page.getByRole("dialog").waitFor({ state: "detached" })
+  await button("Séries 3").click()
+  await check("panneau-series")
+  rings.push(await focusAll(page, `${tag} panneau séries`))
+  await page.keyboard.press("Escape")
+  await page.getByRole("dialog").waitFor({ state: "detached" })
+  if (viewport.width < 500)
+    for (const [width, height] of [[375, 667], [390, 664]]) {
+      await page.setViewportSize({ width, height })
+      await check(`series-${width}x${height}`)
+      const favori = await button("Enregistrer en favori").boundingBox()
+      const lancer = await button("Lancer la séance").boundingBox()
+      assert.ok(favori.y + favori.height <= lancer.y, `${width}x${height} : « Enregistrer en favori » visible sans défiler`)
+      await panelsFit(page, `series-${width}x${height}`, SPLIT_TILES)
+      await page.setViewportSize(viewport)
+    }
+  await panelsFit(page, `series-${tag}`, SPLIT_TILES)
+
+  await settle("Répétitions 4", "2", "Valider les répétitions")
+  await settle("Séries 3", "2", "Valider les séries")
+  await page.getByText("Durée totale 4 min").waitFor()
+  await button("Enregistrer en favori").click()
+  await page.getByRole("textbox", { name: "Nom du favori" }).fill("Fractions")
+  await button("Enregistrer le favori").click()
+  await page.getByRole("heading", { name: "Fractions" }).waitFor()
+  await page.getByRole("dialog").waitFor({ state: "detached" })
+  await page.reload()
+  await page.getByRole("heading", { name: "Fractions" }).waitFor()
+  for (const tile of ["Répétitions 2", "Pause globale 1:00", "Séries 2"]) await button(tile).waitFor()
+  assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem("chrono-boxe")).presets.at(-1).config), { effort: 30, rest: 30, rounds: 2, prep: 10, reps: 2, pause: 60 })
+
+  await page.evaluate(() => { window.__sounds.length = 0 })
+  await button("Lancer la séance").click()
+  const begun = await page.evaluate(() => Date.now())
+  // Instants visés depuis le départ de la séance, arrêts du chrono décomptés.
+  let held = 0
+  const reach = async (second) => {
+    await page.evaluate(([from, target]) => (window.__skip += Math.max(0, target - (Date.now() - from))), [begun + held, second * 1000 - 700])
+    await page.waitForTimeout(1100)
+  }
+  const shows = async (...texts) => {
+    for (const text of texts) assert.equal(await page.getByTestId("session").getByText(text, { exact: true }).isVisible(), true, `« ${text} » absent`)
+  }
+  await reach(10)
+  await shows("Série 1 sur 2", "Effort 1 sur 2", "Effort", "Ensuite repos 0:30")
+  await check("series-effort")
+  rings.push(await focusAll(page, `${tag} séance effort`))
+  await reach(40)
+  await shows("Série 1 sur 2", "Effort 1 sur 2", "Repos", "Ensuite effort 0:30")
+  await reach(70)
+  await shows("Effort 2 sur 2", "Ensuite pause globale 1:00")
+  await reach(100)
+  await shows("Pause globale", "Série 1 sur 2 finie", "Ensuite série 2")
+  assert.equal(await tone(), "rest")
+  assert.equal((await sounds()).at(-1), "triple")
+  const big = await page.getByTestId("seconds").evaluate((el) => parseFloat(getComputedStyle(el).fontSize))
+  assert.ok(big > 150, `chiffres géants : ${big} px`)
+  const before = lowest
+  lowest = 99
+  await check("series-pause-globale")
+  assert.ok(lowest >= 5.95, `contraste pendant la pause globale : ${lowest}`)
+  lowest = Math.min(lowest, before)
+  rings.push(await focusAll(page, `${tag} pause globale`))
+  if (viewport.width < 500) {
+    await page.setViewportSize({ width: 375, height: 667 })
+    await check("series-pause-globale-petit")
+    await page.setViewportSize({ width: 844, height: 390 })
+    await check("series-pause-globale-couche")
+    await page.setViewportSize(viewport)
+  }
+  // Arrêt du chrono au milieu de la pause globale.
+  await button("Toucher pour mettre en pause").click()
+  const stopped = await page.evaluate(() => Date.now())
+  const remaining = async () => `${(await page.getByTestId("minutes").count()) ? await page.getByTestId("minutes").textContent() : "0"}:${await page.getByTestId("seconds").textContent()}`
+  const kept = await remaining()
+  await check("series-arret")
+  rings.push(await focusAll(page, `${tag} chrono arrêté`))
+  const soundsBefore = (await sounds()).length
+  await page.evaluate(() => (window.__skip += 300_000))
+  await page.waitForTimeout(300)
+  assert.equal(await remaining(), kept, "la pause globale ne défile pas pendant l'arrêt")
+  await button("Toucher pour reprendre").click()
+  held = (await page.evaluate(() => Date.now())) - stopped
+  await page.waitForTimeout(300)
+  await shows("Pause globale", "Ensuite série 2")
+  assert.equal((await sounds()).length, soundsBefore, "aucun son rejoué à la reprise")
+  await reach(160)
+  await shows("Série 2 sur 2", "Effort 1 sur 2")
+  assert.equal((await sounds()).at(-1), "gong")
+  await reach(190)
+  await reach(220)
+  await shows("Effort 2 sur 2", "Dernier effort")
+  await reach(250)
+  await page.getByRole("heading", { name: "Séance terminée" }).waitFor()
+  await page.getByText("4 efforts en 4 min").waitFor()
+  assert.deepEqual((await sounds()).filter((s) => s !== "claquettes"), ["gong", "triple", "gong", "triple", "gong", "triple", "gong", "triple"])
+  await check("series-terminee")
+  rings.push(await focusAll(page, `${tag} terminée`))
+  await button("Revenir à l’accueil").click()
+  await button("Historique").click()
+  await page.getByRole("listitem").first().getByText("4 efforts").waitFor()
+  await check("series-historique")
+  rings.push(await focusAll(page, `${tag} historique`))
+  await button("Retour à l’accueil").click()
+
+  /* Aucune pause globale, puis sans limite */
+  await settle("Pause globale 1:00", "Aucune", "Valider la pause")
+  await page.getByText("Durée totale 3 min 30").waitFor()
+  await button("Séries 2").click()
+  await page.getByRole("switch", { name: "Sans limite" }).click()
+  await button("Valider les séries").click()
+  await page.getByRole("dialog").waitFor({ state: "detached" })
+  await page.getByText("Durée sans limite").waitFor()
+  await button("Lancer la séance").click()
+  await page.getByText("Série 1", { exact: true }).waitFor()
+  await hold(1500)
+  await button("Renommer ou supprimer").click()
+  await page.getByRole("dialog").waitFor()
+  rings.push(await focusAll(page, `${tag} panneau favori`))
+  await button("Supprimer le favori").click()
+  await button("Supprimer").click()
+  await page.getByRole("heading", { name: "Fractionné libre" }).waitFor()
+  await page.getByRole("dialog").waitFor({ state: "detached" })
+  summary.push(`${tag} : séries et pause globale, contour clavier mini ${Math.min(...rings)}`)
+
   const share = await page.locator('meta[property="og:image"]').getAttribute("content")
   assert.equal(share, "https://chrono-boxe.yanismohamed.dev/partage.png")
   assert.equal(await page.locator('meta[name="twitter:image"]').getAttribute("content"), share)
@@ -529,6 +746,130 @@ if (!PART || PART === "offline") {
   await page.getByRole("button", { name: "Lancer la séance" }).waitFor()
   summary.push(`hors ligne : ${cached.length} fichiers gardés, rechargement sans serveur réussi, /health jamais intercepté`)
   await context.close()
+}
+
+/* Favoris : fermeture complète du navigateur, onglet resté ouvert, copie de secours, stockage bloqué */
+if (!PART || PART === "favoris") {
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), "chrono-profil-"))
+  const errors = []
+  const launch = async () => {
+    const context = await chromium.launchPersistentContext(profile, { viewport: { width: 390, height: 844 }, hasTouch: true })
+    context.on("page", (p) => p.on("pageerror", (e) => errors.push(e.message)))
+    context.on("console", (m) => m.type() === "error" && errors.push(m.text()))
+    const page = await context.newPage()
+    page.setDefaultTimeout(8000)
+    await page.goto(BASE)
+    return { context, page }
+  }
+  const heading = (page, name) => page.getByRole("heading", { name, exact: true }).waitFor()
+  const click = (page, name) => page.getByRole("button", { name, exact: true }).click()
+  const favorite = async (page, name) => {
+    await click(page, "Enregistrer en favori")
+    await page.getByRole("textbox", { name: "Nom du favori" }).fill(name)
+    await click(page, "Enregistrer le favori")
+    await heading(page, name)
+    await page.getByRole("dialog").waitFor({ state: "detached" })
+  }
+
+  let { context, page } = await launch()
+  await click(page, "Séance suivante")
+  await click(page, "Pause globale 1:00")
+  await click(page, "2:00")
+  await click(page, "Valider la pause")
+  await page.getByRole("dialog").waitFor({ state: "detached" })
+  await favorite(page, "Salle")
+  // Écrit tout de suite, sans attendre la fermeture.
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("chrono-boxe")).presets.at(-1).name), "Salle")
+  await context.close()
+
+  ;({ context, page } = await launch())
+  await heading(page, "Salle")
+  await page.getByRole("button", { name: "Pause globale 2:00" }).waitFor()
+
+  // Un second onglet ajoute un favori : le premier, resté ouvert, ne doit pas l'effacer.
+  const other = await context.newPage()
+  await other.goto(BASE)
+  await heading(other, "Salle")
+  await click(other, "Séance suivante")
+  await heading(other, "Sparring")
+  await favorite(other, "Autre onglet")
+  await click(page, "Séance précédente")
+  const names = () => page.evaluate(() => JSON.parse(localStorage.getItem("chrono-boxe")).presets.map((p) => p.name))
+  assert.deepEqual(await names(), ["Sparring", "Fractionné libre", "Salle", "Autre onglet"])
+  await heading(page, "Fractionné libre")
+  await click(page, "Séance suivante")
+  await other.close()
+  await page.close()
+
+  // Onglet fermé puis rouvert dans le même navigateur.
+  page = await context.newPage()
+  page.setDefaultTimeout(8000)
+  await page.goto(BASE)
+  await heading(page, "Salle")
+
+  // Données principales effacées : la copie de secours les rend, favori choisi compris.
+  await page.waitForTimeout(400)
+  await page.evaluate(() => localStorage.removeItem("chrono-boxe"))
+  await page.reload()
+  await heading(page, "Salle")
+  assert.deepEqual(await names(), ["Sparring", "Fractionné libre", "Salle", "Autre onglet"])
+  // Un favori supprimé ne revient pas.
+  await click(page, "Renommer ou supprimer")
+  await click(page, "Supprimer le favori")
+  await click(page, "Supprimer")
+  await page.getByRole("dialog").waitFor({ state: "detached" })
+  await context.close()
+  ;({ context, page } = await launch())
+  assert.deepEqual(await names(), ["Sparring", "Fractionné libre", "Autre onglet"])
+  await context.close()
+  fs.rmSync(profile, { recursive: true, force: true })
+
+  // Données de la version en ligne avant cette évolution.
+  const old = await browser.newContext({ viewport: { width: 390, height: 844 } })
+  await old.addInitScript(() => {
+    if (!sessionStorage.getItem("semis")) {
+      sessionStorage.setItem("semis", "1")
+      localStorage.setItem("chrono-boxe", JSON.stringify({ version: 1, lastId: "abc", presets: [{ id: "libre", name: "Fractionné libre", config: { effort: 30, rest: 30, rounds: 10, prep: 10 } }, { id: "abc", name: "Ancien", config: { effort: 90, rest: 30, rounds: 5, prep: 0 } }], history: [{ id: "h", name: "Ancien", date: 1700000000000, durationMs: 570000, rounds: 5, planned: 5 }] }))
+    }
+  })
+  page = await old.newPage()
+  page.on("pageerror", (e) => errors.push(e.message))
+  await page.goto(BASE)
+  await heading(page, "Ancien")
+  for (const tile of ["Effort 1:30", "Repos 0:30", "Répétitions 1", "Pause globale 0:00", "Séries 5"]) await page.getByRole("button", { name: tile }).waitFor()
+  await page.getByText("Durée totale 9 min 30").waitFor()
+  await click(page, "Historique")
+  await page.getByText("5 rounds").waitFor()
+  // Copie de secours faite dès la première ouverture, sans aucun changement.
+  await page.evaluate(() => localStorage.removeItem("chrono-boxe"))
+  await page.reload()
+  await heading(page, "Ancien")
+  await old.close()
+
+  // Stockage bloqué : tout reste utilisable, et c'est dit.
+  const blocked = await browser.newContext({ viewport: { width: 375, height: 667 } })
+  await blocked.addInitScript(() => {
+    const refuse = () => { throw new DOMException("refusé", "SecurityError") }
+    Object.defineProperty(window, "localStorage", { configurable: true, get: refuse })
+    Object.defineProperty(window, "indexedDB", { configurable: true, get: refuse })
+    Object.defineProperty(navigator, "storage", { configurable: true, value: undefined })
+  })
+  page = await blocked.newPage()
+  page.setDefaultTimeout(8000)
+  page.on("pageerror", (e) => errors.push(e.message))
+  page.on("console", (m) => m.type() === "error" && errors.push(m.text()))
+  await page.goto(BASE)
+  await page.getByText("Stockage bloqué : rien ne sera gardé.").waitFor()
+  await click(page, "Séance suivante")
+  await favorite(page, "Passager")
+  await page.getByText("Enregistrement impossible sur cet appareil.").waitFor()
+  await click(page, "Lancer la séance")
+  await page.getByTestId("session").waitFor()
+  if (CAPTURES) await page.screenshot({ path: `${CAPTURES}/stockage-bloque-seance.png` })
+  await blocked.close()
+
+  assert.deepEqual(errors, [], "favoris : erreurs console")
+  summary.push("favoris : gardés après fermeture complète et onglet rouvert, pas écrasés par un onglet resté ouvert, repris de la copie de secours, données d'avant intactes, stockage bloqué sans plantage")
 }
 
 await browser.close()

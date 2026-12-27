@@ -8,8 +8,8 @@ Les fichiers servis sont dans `public/`. Ils sont construits depuis `src/` et `s
 npm ci
 npm run build       # reconstruit public/
 npm run typecheck
-npm test            # moteur du chrono, stockage, sons
-npm run e2e         # parcours dans Chromium (PART=390, 1440 ou offline pour une partie)
+npm test            # moteur du chrono, séries, stockage, sons
+npm run e2e         # parcours dans Chromium (PART=390, 1440, offline ou favoris pour une partie)
 make check
 ```
 
@@ -17,7 +17,10 @@ make check
 
 - Les sons se mélangent avec la musique du téléphone et se taisent en mode silencieux.
 - La séance en cours n'est pas reprise si iOS ferme l'application.
-- Favoris et historique restent sur l'appareil (`localStorage`).
+- Fractionné : une série enchaîne les répétitions (effort, repos, effort). La pause globale remplace le dernier repos entre deux séries. Sparring reste en rounds.
+- « Fractionné libre » jamais réglé (30 / 30 × 10) passe à 4 répétitions, pause 1:00, 3 séries. Réglé ou enregistré en favori, il garde ses valeurs.
+- Favoris et historique restent sur l'appareil : `localStorage`, avec une copie dans `IndexedDB` reprise si la première manque (`src/persist.ts`). Chaque changement est écrit tout de suite.
+- Sur iPhone, l'application installée et Safari ont chacun leur stockage, et Safari peut effacer les données d'un site non visité.
 - Mentions légales : `static/mentions-legales.html`, page sans JavaScript (éditeur non professionnel, aucune adresse de contact publiée).
 
 ## Composants

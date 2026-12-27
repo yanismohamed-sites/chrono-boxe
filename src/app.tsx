@@ -5,27 +5,52 @@ import type { Config } from "./engine.ts"
 import { History } from "./history.tsx"
 import { Home } from "./home.tsx"
 import { Session } from "./session.tsx"
-import { addSession, load, save, type Data, type Session as Saved } from "./store.ts"
+import { askToKeep, deviceStorage, storageBlocked, writeBackup } from "./persist.ts"
+import { addSession, builtins, isSaved, KEY, load, parseData, save, serialize, type Data, type Session as Saved } from "./store.ts"
 
-const storage = () => {
-  try {
-    return window.localStorage
-  } catch {
-    return undefined
-  }
-}
+const FAILED = "Enregistrement impossible sur cet appareil."
 
 type View = { name: "home" } | { name: "history" } | { name: "session"; title: string; config: Config }
 
 export function App() {
-  const [data, setData] = React.useState<Data>(() => load(storage()))
+  const [data, setData] = React.useState<Data>(() => load(deviceStorage()))
   const [view, setView] = React.useState<View>({ name: "home" })
-  const [notice, setNotice] = React.useState("")
+  const [notice, setNotice] = React.useState(() => (storageBlocked() ? "Stockage bloqué : rien ne sera gardé." : ""))
   const preset = data.presets.find((p) => p.id === data.lastId) ?? data.presets[0]!
 
+  // Chaque changement est écrit tout de suite, sans attendre la fermeture.
   const update = React.useCallback((next: Data) => {
     setData(next)
-    setNotice(save(storage(), next) ? "" : "Enregistrement impossible sur cet appareil.")
+    const written = save(deviceStorage(), next)
+    writeBackup(serialize(next))
+    if (next.presets.length > builtins().length) askToKeep()
+    setNotice(written ? "" : FAILED)
+    return written
+  }, [])
+
+  // Un autre onglet, ou un retour sur la page, ne doit pas réécrire d'anciennes données par-dessus les favoris.
+  React.useEffect(() => {
+    const reread = () => {
+      let text: string | null = null
+      try {
+        text = deviceStorage()?.getItem(KEY) ?? null
+      } catch {
+        return
+      }
+      if (!isSaved(text)) return
+      setData((current) => {
+        const fresh = parseData(text)
+        return fresh.presets.some((p) => p.id === current.lastId) ? { ...fresh, lastId: current.lastId } : fresh
+      })
+    }
+    const onStorage = (event: StorageEvent) => event.key === KEY && reread()
+    const onShow = (event: PageTransitionEvent) => event.persisted && reread()
+    window.addEventListener("storage", onStorage)
+    window.addEventListener("pageshow", onShow)
+    return () => {
+      window.removeEventListener("storage", onStorage)
+      window.removeEventListener("pageshow", onShow)
+    }
   }, [])
 
   const keep = (session: Saved) => update(addSession(data, session))
@@ -37,10 +62,7 @@ export function App() {
         config={view.config}
         onFinish={keep}
         onExit={(session) => {
-          if (session) {
-            keep(session)
-            setNotice("Séance enregistrée dans l’historique.")
-          }
+          if (session) setNotice(keep(session) ? "Séance enregistrée dans l’historique." : FAILED)
           setView({ name: "home" })
         }}
       />

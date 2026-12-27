@@ -15,6 +15,8 @@ export const PANEL_TITLES: Record<PanelName, string> = {
   rest: "Repos",
   rounds: "Rounds",
   prep: "Préparation",
+  reps: "Répétitions",
+  pause: "Pause globale",
   favorite: "Favori",
 }
 
@@ -48,9 +50,11 @@ function BigNumber({ label, text, onText, onBlur, onStep, disabled }: { label: s
   )
 }
 
-const CHIPS = { effort: [60, 120, 180, 300], rest: [15, 30, 60, 120], prep: [0, 5, 10, 15] }
+const CHIPS = { effort: [60, 120, 180, 300], rest: [15, 30, 60, 120], prep: [0, 5, 10, 15], pause: [0, 60, 120, 180] }
+const DONE = { effort: "Valider l’effort", rest: "Valider le repos", prep: "Valider la préparation", pause: "Valider la pause" }
+const TYPING = "Toucher le nombre pour le saisir, 130 donne 1:30."
 
-export function DurationPanel({ field, value, onDone }: { field: "effort" | "rest" | "prep"; value: number; onDone: (value: number) => void }) {
+export function DurationPanel({ field, value, onDone }: { field: keyof typeof CHIPS; value: number; onDone: (value: number) => void }) {
   const [current, setCurrent] = React.useState(value)
   const [draft, setDraft] = React.useState<string | null>(null)
 
@@ -74,25 +78,33 @@ export function DurationPanel({ field, value, onDone }: { field: "effort" | "res
       <Choices
         label={`${label} : valeurs courantes`}
         value={String(result)}
-        options={CHIPS[field].map((s) => [String(s), field === "prep" ? `${s} s` : clockText(s)])}
+        options={CHIPS[field].map((s) => [String(s), field === "prep" ? `${s} s` : field === "pause" && s === 0 ? "Aucune" : clockText(s)])}
         onChange={(v) => {
           setCurrent(Number(v))
           setDraft(null)
         }}
       />
-      <p className="text-center text-[15px] text-muted-foreground">Toucher le nombre pour le saisir, 130 donne 1:30.</p>
-      <Primary onClick={() => onDone(result)}>Valider {field === "prep" ? "la préparation" : field === "rest" ? "le repos" : "l’effort"}</Primary>
+      <p className="text-center text-[15px] text-muted-foreground">{field === "pause" ? "Repos en plus entre deux séries." : TYPING}</p>
+      <Primary onClick={() => onDone(result)}>{DONE[field]}</Primary>
     </div>
   )
 }
 
-export function RoundsPanel({ value, onDone }: { value: number | null; onDone: (value: number | null) => void }) {
+const COUNTS = {
+  rounds: { label: "Rounds", field: "rounds", chips: [3, 6, 8, 12], fallback: 12, unlimitable: true, hint: "", done: "Valider les rounds" },
+  series: { label: "Séries", field: "rounds", chips: [2, 3, 4, 6], fallback: 3, unlimitable: true, hint: "", done: "Valider les séries" },
+  reps: { label: "Répétitions", field: "reps", chips: [2, 4, 6, 8], fallback: 4, unlimitable: false, hint: "Efforts enchaînés dans chaque série.", done: "Valider les répétitions" },
+} as const
+
+/** Un nombre entier : rounds, séries ou répétitions. null : sans limite. */
+export function CountPanel({ kind, value, onDone }: { kind: keyof typeof COUNTS; value: number | null; onDone: (value: number | null) => void }) {
+  const { label, field, chips, fallback, unlimitable, hint, done } = COUNTS[kind]
   const [unlimited, setUnlimited] = React.useState(value === null)
-  const [current, setCurrent] = React.useState(value ?? 12)
+  const [current, setCurrent] = React.useState(value ?? fallback)
   const [draft, setDraft] = React.useState<string | null>(null)
 
   const typed = draft !== null && /^\d{1,3}$/.test(draft.trim()) ? Number(draft) : null
-  const result = typed === null ? current : clampTo("rounds", typed)
+  const result = typed === null ? current : clampTo(field, typed)
   const commit = () => {
     setCurrent(result)
     setDraft(null)
@@ -101,31 +113,34 @@ export function RoundsPanel({ value, onDone }: { value: number | null; onDone: (
   return (
     <div className="space-y-5 pt-2">
       <BigNumber
-        label="Rounds"
+        label={label}
         text={unlimited ? "∞" : (draft ?? String(current))}
         disabled={unlimited}
         onText={setDraft}
         onBlur={commit}
         onStep={(d) => {
-          setCurrent(clampTo("rounds", result + d))
+          setCurrent(clampTo(field, result + d))
           setDraft(null)
         }}
       />
       <Choices
-        label="Rounds : valeurs courantes"
+        label={`${label} : valeurs courantes`}
         value={unlimited ? "" : String(result)}
-        options={["3", "6", "8", "12"].map((n) => [n, n])}
+        options={chips.map((n) => [String(n), String(n)])}
         onChange={(v) => {
           setUnlimited(false)
           setCurrent(Number(v))
           setDraft(null)
         }}
       />
-      <label className="flex h-12 items-center justify-between text-lg font-medium">
-        Sans limite
-        <Switch checked={unlimited} onCheckedChange={setUnlimited} className="h-8 w-14 [&>span]:size-6.5 aria-checked:[&>span]:translate-x-6" />
-      </label>
-      <Primary onClick={() => onDone(unlimited ? null : result)}>Valider les rounds</Primary>
+      {hint && <p className="text-center text-[15px] text-muted-foreground">{hint}</p>}
+      {unlimitable && (
+        <label className="flex h-12 items-center justify-between text-lg font-medium">
+          Sans limite
+          <Switch checked={unlimited} onCheckedChange={setUnlimited} className="h-8 w-14 [&>span]:size-6.5 aria-checked:[&>span]:translate-x-6" />
+        </label>
+      )}
+      <Primary onClick={() => onDone(unlimited ? null : result)}>{done}</Primary>
     </div>
   )
 }

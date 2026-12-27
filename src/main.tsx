@@ -1,8 +1,9 @@
 import { createRoot } from "react-dom/client"
 
 import { App } from "./app.tsx"
+import { deviceStorage, restore } from "./persist.ts"
 
-createRoot(document.getElementById("app")!).render(<App />)
+void restore(deviceStorage()).finally(() => createRoot(document.getElementById("app")!).render(<App />))
 
 // Utilisation hors ligne dans la salle.
 if ("serviceWorker" in navigator) {

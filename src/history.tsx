@@ -14,9 +14,10 @@ export function dayText(date: number, now = Date.now()) {
   return text.charAt(0).toUpperCase() + text.slice(1)
 }
 
-export function roundsText({ rounds, planned }: Pick<Session, "rounds" | "planned">) {
-  if (rounds === 0) return "Round 1 interrompu"
-  const word = rounds > 1 ? "rounds" : "round"
+export function roundsText({ rounds, planned, unit }: Pick<Session, "rounds" | "planned" | "unit">) {
+  const one = unit === "efforts" ? "effort" : "round"
+  if (rounds === 0) return `${one === "effort" ? "Effort" : "Round"} 1 interrompu`
+  const word = rounds > 1 ? `${one}s` : one
   return planned !== null && rounds < planned ? `${rounds} ${word} sur ${planned}` : `${rounds} ${word}`
 }
 
