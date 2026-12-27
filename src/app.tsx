@@ -2,6 +2,7 @@ import * as React from "react"
 
 import { unlock } from "./audio.ts"
 import type { Config } from "./engine.ts"
+import { Favorites } from "./favorites.tsx"
 import { History } from "./history.tsx"
 import { Home } from "./home.tsx"
 import { Session } from "./session.tsx"
@@ -10,7 +11,7 @@ import { addSession, builtins, isSaved, KEY, load, parseData, save, serialize, t
 
 const FAILED = "Enregistrement impossible sur cet appareil."
 
-type View = { name: "home" } | { name: "history" } | { name: "session"; title: string; config: Config }
+type View = { name: "home" } | { name: "history" } | { name: "favorites" } | { name: "session"; title: string; config: Config }
 
 export function App() {
   const [data, setData] = React.useState<Data>(() => load(deviceStorage()))
@@ -70,6 +71,21 @@ export function App() {
 
   if (view.name === "history") return <History data={data} update={update} onBack={() => setView({ name: "home" })} />
 
+  if (view.name === "favorites")
+    return (
+      <Favorites
+        data={data}
+        update={update}
+        selected={preset.id}
+        notice={notice}
+        onChoose={(id) => {
+          update({ ...data, lastId: id })
+          setView({ name: "home" })
+        }}
+        onBack={() => setView({ name: "home" })}
+      />
+    )
+
   return (
     <Home
       data={data}
@@ -77,6 +93,7 @@ export function App() {
       preset={preset}
       notice={notice}
       onHistory={() => setView({ name: "history" })}
+      onFavorites={() => setView({ name: "favorites" })}
       onStart={() => {
         unlock()
         setNotice("")

@@ -28,7 +28,7 @@ function Tile({ label, value, compact, onClick }: { label: string; value: string
   )
 }
 
-export function Home({ data, update, preset, notice, onStart, onHistory }: { data: Data; update: (next: Data) => void; preset: Preset; notice: string; onStart: () => void; onHistory: () => void }) {
+export function Home({ data, update, preset, notice, onStart, onHistory, onFavorites }: { data: Data; update: (next: Data) => void; preset: Preset; notice: string; onStart: () => void; onHistory: () => void; onFavorites: () => void }) {
   const [panel, setPanel] = React.useState<PanelName | null>(null)
   const [hint, setHint] = React.useState(false)
 
@@ -65,6 +65,7 @@ export function Home({ data, update, preset, notice, onStart, onHistory }: { dat
       <h1 className="sr-only">Chrono boxe</h1>
       <div className="flex h-14 shrink-0 items-center justify-between px-3">
         <Quiet onClick={onHistory}>Historique</Quiet>
+        <Quiet onClick={onFavorites}>Favoris</Quiet>
         <Quiet
           className="underline underline-offset-4"
           onClick={() => {
