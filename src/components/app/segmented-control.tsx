@@ -1,6 +1,7 @@
 "use client"
 
 // Inspired by / adapted from Arc UI (MIT) — normalized for @composents
+// Adapté pour Chrono boxe : contour clavier en couleur pleine (3:1 au moins).
 
 import * as React from "react"
 import { LayoutGroup, motion, useReducedMotion } from "motion/react"
@@ -191,7 +192,7 @@ export function SegmentedControl({
                     : undefined
                 }
                 className={cn(
-                  "relative min-h-9 cursor-pointer whitespace-nowrap rounded-[8px] border-0 bg-transparent px-3 text-sm font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 max-[380px]:px-2.5",
+                  "relative min-h-9 cursor-pointer whitespace-nowrap rounded-[8px] border-0 bg-transparent px-3 text-sm font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-[380px]:px-2.5",
                   fullWidth ? "min-w-max flex-1" : "flex-none",
                   isSelected
                     ? "text-foreground"

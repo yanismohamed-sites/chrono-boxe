@@ -7,8 +7,8 @@ import { Badge } from "@/components/ui/badge"
 import { cn } from "@/lib/utils"
 import { play, unlock } from "./audio.ts"
 import {
-  clockText, completedRounds, durationText, elapsedOf, isAlert, momentAt, pauseClock, resumeClock,
-  signalToPlay, stacked, startClock, workedMs, worthSaving, type Config, type Moment,
+  clockText, completedEfforts, durationText, elapsedOf, hasSeries, isAlert, momentAt, pauseClock, plannedEfforts,
+  resumeClock, signalToPlay, stacked, startClock, workedMs, worthSaving, type Config, type Moment,
 } from "./engine.ts"
 import { roundsText } from "./history.tsx"
 import { Primary } from "./kit.tsx"
@@ -26,10 +26,30 @@ const TONES = {
   off: "bg-background text-foreground",
 }
 
+const PHASES = { prep: "Préparation", effort: "Effort", rest: "Repos", pause: "Pause globale", done: "" }
+
 function nextText(config: Config, m: Moment) {
-  if (m.phase !== "effort") return `Ensuite effort ${clockText(config.effort)}`
-  if (config.rounds !== null && m.round === config.rounds) return "Dernier round"
-  return config.rest > 0 ? `Ensuite repos ${clockText(config.rest)}` : `Ensuite round ${m.round + 1}`
+  const effort = `Ensuite effort ${clockText(config.effort)}`
+  if (m.phase === "prep") return effort
+  const series = hasSeries(config)
+  const closes = m.rep === (config.reps ?? 1)
+  const nextSeries = `Ensuite série ${m.round + 1}`
+  if (m.phase === "pause") return nextSeries
+  if (m.phase === "rest") return series && closes ? nextSeries : effort
+  if (closes && config.rounds !== null && m.round === config.rounds) return series ? "Dernier effort" : "Dernier round"
+  if (closes && config.pause) return `Ensuite pause globale ${clockText(config.pause)}`
+  if (config.rest > 0) return `Ensuite repos ${clockText(config.rest)}`
+  if (!series) return `Ensuite round ${m.round + 1}`
+  return closes ? nextSeries : `Ensuite effort ${m.rep + 1}`
+}
+
+/* Où on en est : « Round 2 sur 12 », ou la série et l'effort quand il y a des séries. */
+function progress(config: Config, m: Moment) {
+  const of = (word: string, n: number, total: number | null) => (total === null ? `${word} ${n}` : `${word} ${n} sur ${total}`)
+  if (!hasSeries(config)) return [of("Round", m.round, config.rounds)]
+  const series = of("Série", m.round, config.rounds)
+  if (m.phase === "pause") return [`${series} finie`]
+  return [series, of("Effort", m.rep, config.reps ?? 1)]
 }
 
 function Digits({ remainingMs }: { remainingMs: number }) {
@@ -48,6 +68,13 @@ function Digits({ remainingMs }: { remainingMs: number }) {
     </span>
   )
 }
+
+/* Sans séries, un effort est un round. */
+const efforts = (config: Config, elapsedMs: number): Pick<Saved, "rounds" | "planned" | "unit"> => ({
+  rounds: completedEfforts(config, elapsedMs),
+  planned: plannedEfforts(config),
+  ...(hasSeries(config) && { unit: "efforts" as const }),
+})
 
 const spoken = (ms: number) => {
   const s = Math.ceil(ms / 1000)
@@ -94,8 +121,7 @@ export function Session({ name, config, onFinish, onExit }: { name: string; conf
     name,
     date,
     durationMs: workedMs(config, elapsedOf(clock, Date.now())),
-    rounds: completedRounds(config, elapsedOf(clock, Date.now())),
-    planned: config.rounds,
+    ...efforts(config, elapsedOf(clock, Date.now())),
   })
 
   React.useEffect(() => {
@@ -104,7 +130,8 @@ export function Session({ name, config, onFinish, onExit }: { name: string; conf
     onFinish(record())
   }, [done])
 
-  const tone = done || paused ? "off" : alert ? "alert" : moment.phase === "done" ? "off" : moment.phase
+  // La pause globale garde la couleur du repos.
+  const tone = done || paused ? "off" : alert ? "alert" : moment.phase === "done" ? "off" : moment.phase === "pause" ? "rest" : moment.phase
 
   React.useEffect(() => {
     const meta = document.querySelector('meta[name="theme-color"]')
@@ -133,11 +160,12 @@ export function Session({ name, config, onFinish, onExit }: { name: string; conf
     }
   }
 
-  const rounds = config.rounds === null ? `Round ${moment.round}` : `Round ${moment.round} sur ${config.rounds}`
-  const label = moment.phase === "prep" ? "Préparation" : moment.phase === "rest" ? "Repos" : "Effort"
+  const [main, detail] = progress(config, moment)
+  const where = detail ? `${main}, ${detail.toLowerCase()}` : main!
+  const label = PHASES[moment.phase]
 
   if (done) {
-    const session = { durationMs: workedMs(config, elapsed), rounds: completedRounds(config, elapsed), planned: config.rounds }
+    const session = { durationMs: workedMs(config, elapsed), ...efforts(config, elapsed) }
     return (
       <main className={cn("zone-sure fixed inset-0 mx-auto flex max-w-md flex-col", TONES.off)}>
         {/* Marges sur un bloc intérieur : zone-sure fixe déjà le padding de l'écran. */}
@@ -159,19 +187,23 @@ export function Session({ name, config, onFinish, onExit }: { name: string; conf
         <div className="flex min-h-0 flex-1 flex-col px-4">
         <h1 className="sr-only">Séance {name}</h1>
         <p role="status" className="sr-only">
-          {paused ? "En pause" : alert ? "10 dernières secondes" : `${label}, ${rounds}`}
+          {paused ? "En pause" : alert ? "10 dernières secondes" : `${label}, ${where}`}
         </p>
         {/* Le bouton est la phrase visible ; son ::after étend la zone tactile à tout le chrono. */}
         <div className="relative flex min-h-0 w-full flex-1 flex-col items-center text-center">
-          <span id="etat" className="sr-only">{`${rounds}. ${label}. Reste ${spoken(moment.remainingMs)}.`}</span>
-          <span className="mt-4 block text-4xl font-bold couche:mt-1 couche:text-2xl">{rounds}</span>
+          <span id="etat" className="sr-only">{`${where}. ${label}. Reste ${spoken(moment.remainingMs)}.`}</span>
+          {/* Deux repères l'un sous l'autre, côte à côte quand le téléphone est couché. */}
+          <span className="mt-4 flex flex-col items-center gap-1 couche:mt-1 couche:flex-row couche:gap-8">
+            <span className={cn("block font-bold couche:text-2xl", detail ? "text-3xl" : "text-4xl")}>{main}</span>
+            {detail && <span className="block text-2xl font-semibold">{detail}</span>}
+          </span>
           <span className="mt-4 flex min-h-12 items-center justify-center couche:mt-1 couche:min-h-9">
             {paused || alert ? (
               <Badge className={cn("rounded-full border-0 px-5 py-2 text-[22px] font-semibold couche:py-1 couche:text-lg", paused ? "bg-foreground text-background" : "bg-ink text-on-ink")}>
                 {paused ? "En pause" : "10 dernières secondes"}
               </Badge>
             ) : (
-              <span className="text-5xl font-bold couche:text-2xl">{label}</span>
+              <span className={cn("font-bold couche:text-2xl", moment.phase === "pause" ? "text-4xl" : "text-5xl")}>{label}</span>
             )}
           </span>
           <Digits remainingMs={moment.remainingMs} />
@@ -192,7 +224,7 @@ export function Session({ name, config, onFinish, onExit }: { name: string; conf
           holdingLabel="Maintenir encore"
           completeLabel="Séance arrêtée"
           onHoldComplete={() => onExit(worthSaving(config, elapsedOf(clock, Date.now())) ? record() : null)}
-          className={cn("mt-5 h-18 w-full shrink-0 rounded-2xl [--hold-radius:1rem] couche:mt-2 couche:h-14", tone === "off" ? "bg-secondary text-secondary-foreground" : "bg-ink text-on-ink")}
+          className={cn("mt-5 h-18 w-full shrink-0 rounded-2xl [--hold-radius:1rem] couche:mt-2 couche:h-14", tone === "off" ? "bg-secondary text-secondary-foreground" : "bg-ink text-on-ink focus-visible:ring-0 focus-visible:ring-offset-0 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-ink")}
           fillClassName="bg-destructive text-destructive"
           labelClassName="text-xl font-semibold text-on-ink"
         >

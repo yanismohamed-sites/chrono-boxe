@@ -1,3 +1,4 @@
+// Adapté pour Chrono boxe : contour clavier en couleur pleine (3:1 au moins).
 import * as React from "react"
 
 import { cn } from "@/lib/utils"
@@ -40,7 +41,7 @@ function Switch({
       disabled={disabled}
       onClick={handleClick}
       className={cn(
-        "peer inline-flex h-5.5 w-10 shrink-0 items-center rounded-full border border-transparent p-0.5 shadow-xs transition-colors outline-none cursor-pointer focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50",
+        "peer inline-flex h-5.5 w-10 shrink-0 items-center rounded-full border border-transparent p-0.5 shadow-xs transition-colors outline-none cursor-pointer focus-visible:ring-[3px] focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50",
         checked ? "bg-brand" : "bg-input",
         className
       )}

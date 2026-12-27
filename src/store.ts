@@ -14,8 +14,10 @@ export type Session = {
   /** Date de début, en millisecondes. */
   date: number
   durationMs: number
+  /** Rounds finis, ou efforts finis quand la séance a des séries. */
   rounds: number
   planned: number | null
+  unit?: "efforts"
 }
 
 export type Data = { presets: Preset[]; lastId: string; history: Session[] }
@@ -29,8 +31,16 @@ export const sparring = (): Preset => ({
 /** Les deux séances livrées avec l'application : réglables, jamais supprimables. */
 export const builtins = (): Preset[] => [
   sparring(),
-  { id: LIBRE_ID, name: "Fractionné libre", config: { effort: 30, rest: 30, rounds: 10, prep: 10 } },
+  { id: LIBRE_ID, name: "Fractionné libre", config: { effort: 30, rest: 30, rounds: 3, prep: 10, reps: 4, pause: 60 } },
 ]
+
+/* « Fractionné libre » d'avant les séries. S'il n'a jamais été réglé, il prend les nouvelles valeurs. */
+const OLD_LIBRE: Config = { effort: 30, rest: 30, rounds: 10, prep: 10 }
+const untouchedLibre = (p: Preset) =>
+  p.id === LIBRE_ID &&
+  p.config.reps === undefined &&
+  p.config.pause === undefined &&
+  (["effort", "rest", "rounds", "prep"] as const).every((key) => p.config[key] === OLD_LIBRE[key])
 
 export const isBuiltin = (id: string) => id === SPARRING_ID || id === LIBRE_ID
 
@@ -43,12 +53,16 @@ const clamp = (value: unknown, { min, max }: { min: number; max: number }, fallb
 
 export function cleanConfig(raw: Partial<Config> | undefined): Config {
   const base = sparring().config
-  return {
+  const config: Config = {
     effort: clamp(raw?.effort, LIMITS.effort, base.effort),
     rest: clamp(raw?.rest, LIMITS.rest, base.rest),
     rounds: raw?.rounds === null ? null : clamp(raw?.rounds, LIMITS.rounds, base.rounds!),
     prep: clamp(raw?.prep, LIMITS.prep, base.prep),
   }
+  // Les séances sans séries (Sparring, anciens favoris) gardent leur forme.
+  if (raw?.reps !== undefined) config.reps = clamp(raw.reps, LIMITS.reps, 1)
+  if (raw?.pause !== undefined) config.pause = clamp(raw.pause, LIMITS.pause, 0)
+  return config
 }
 
 export const cleanName = (name: string) => name.trim().replace(/\s+/g, " ").slice(0, 24)
@@ -61,6 +75,7 @@ export function parseData(text: string | null): Data {
     const saved: Preset[] = (Array.isArray(raw.presets) ? raw.presets : [])
       .filter((p: Preset) => p && typeof p.id === "string" && typeof p.name === "string" && cleanName(p.name))
       .map((p: Preset) => ({ id: p.id, name: cleanName(p.name), config: cleanConfig(p.config) }))
+      .filter((p: Preset) => !untouchedLibre(p))
     const presets = [
       ...builtins().map((b) => ({ ...b, config: saved.find((p) => p.id === b.id)?.config ?? b.config })),
       ...saved.filter((p) => !isBuiltin(p.id)),
@@ -81,6 +96,17 @@ export function parseData(text: string | null): Data {
   }
 }
 
+export const serialize = (data: Data) => JSON.stringify({ version: 1, ...data })
+
+/** Vrai si le texte ressemble à des données enregistrées par l'application. */
+export function isSaved(text: string | null): boolean {
+  try {
+    return Array.isArray(JSON.parse(text ?? "null")?.presets)
+  } catch {
+    return false
+  }
+}
+
 type Storage = Pick<globalThis.Storage, "getItem" | "setItem">
 
 export function load(storage: Storage | undefined): Data {
@@ -95,7 +121,7 @@ export function load(storage: Storage | undefined): Data {
 export function save(storage: Storage | undefined, data: Data): boolean {
   try {
     if (!storage) return false
-    storage.setItem(KEY, JSON.stringify({ version: 1, ...data }))
+    storage.setItem(KEY, serialize(data))
     return true
   } catch {
     return false
