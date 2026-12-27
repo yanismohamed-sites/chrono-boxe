@@ -960,6 +960,35 @@ if (!PART || PART === "favoris") {
   await heading(page, "Ancien")
   await old.close()
 
+  // Liste longue : une première page, puis « Afficher plus » ; le chrono choisi reste visible.
+  const many = await browser.newContext({ viewport: { width: 390, height: 844 } })
+  page = await many.newPage()
+  page.setDefaultTimeout(8000)
+  page.on("pageerror", (e) => errors.push(e.message))
+  await page.goto(BASE)
+  const seed = (lastId) => page.evaluate((lastId) => {
+    const presets = Array.from({ length: 14 }, (_, i) => ({ id: `f${i + 1}`, name: `Chrono ${i + 1}`, config: { effort: 30, rest: 30, rounds: 5, prep: 0 } }))
+    localStorage.setItem("chrono-boxe", JSON.stringify({ version: 1, lastId, presets, history: [] }))
+  }, lastId)
+  const rows = page.getByRole("list", { name: "Mes chronos" }).getByRole("listitem")
+  await seed("sparring")
+  await page.reload()
+  await click(page, "Favoris")
+  await rows.first().waitFor()
+  assert.equal(await rows.count(), 6)
+  await click(page, "Afficher plus")
+  assert.equal(await rows.count(), 12)
+  await click(page, "Afficher plus")
+  assert.equal(await rows.count(), 14)
+  assert.equal(await page.getByRole("button", { name: "Afficher plus" }).count(), 0)
+  await seed("f9")
+  await page.reload()
+  await click(page, "Favoris")
+  await rows.first().waitFor()
+  assert.equal(await rows.count(), 9)
+  assert.match(await rows.nth(8).innerText(), /Chrono 9[\s\S]*Choisi/)
+  await many.close()
+
   // Stockage bloqué : tout reste utilisable, et c'est dit.
   const blocked = await browser.newContext({ viewport: { width: 375, height: 667 } })
   await blocked.addInitScript(() => {

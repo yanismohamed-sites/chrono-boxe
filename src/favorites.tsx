@@ -4,9 +4,11 @@ import { Check, ChevronLeft, Pencil } from "lucide-react"
 import { BottomSheet } from "@/components/app/bottom-sheet"
 import { Button } from "@/components/ui/button"
 import { clockText, durationText, hasSeries, totalMs, type Config } from "./engine.ts"
-import { Screen } from "./kit.tsx"
+import { Quiet, Screen } from "./kit.tsx"
 import { FavoritePanel } from "./panels.tsx"
 import { isBuiltin, removePreset, updatePreset, type Data, type Preset } from "./store.ts"
+
+const PAGE = 6
 
 /** Résumé d'un chrono : sa structure, puis sa durée totale. */
 export function structureText(c: Config) {
@@ -26,6 +28,7 @@ const totalText = (c: Config) => {
 
 export function Favorites({ data, update, selected, notice, onChoose, onBack }: { data: Data; update: (next: Data) => void; selected: string; notice: string; onChoose: (id: string) => void; onBack: () => void }) {
   const [managed, setManaged] = React.useState<string | null>(null)
+  const [shown, setShown] = React.useState(PAGE)
   const header = React.useRef<HTMLElement>(null)
   // Référence stable : sinon le panneau reprend le focus à chaque rendu.
   const onOpenChange = React.useCallback((open: boolean) => {
@@ -34,6 +37,8 @@ export function Favorites({ data, update, selected, notice, onChoose, onBack }: 
 
   const preset = data.presets.find((p) => p.id === managed)
   const favorites = data.presets.filter((p) => !isBuiltin(p.id))
+  // Le chrono choisi reste toujours visible, même au-delà de la première page.
+  const count = Math.max(shown, favorites.findIndex((p) => p.id === selected) + 1)
 
   const list = (presets: Preset[], label: string) => (
     <ul aria-label={label} className="space-y-2 px-3">
@@ -80,7 +85,14 @@ export function Favorites({ data, update, selected, notice, onChoose, onBack }: 
       <p role="status" className="px-5 text-center text-[15px] text-muted-foreground">{notice}</p>
 
       {favorites.length > 0 ? (
-        list(favorites, "Mes chronos")
+        <>
+          {list(favorites.slice(0, count), "Mes chronos")}
+          {favorites.length > count && (
+            <div className="mt-2 px-5">
+              <Quiet className="w-full" onClick={() => setShown(count + PAGE)}>Afficher plus</Quiet>
+            </div>
+          )}
+        </>
       ) : (
         <p className="px-5 py-6 text-center text-[17px] text-muted-foreground">
           Aucun favori. Régler un chrono puis toucher « Enregistrer en favori ».
